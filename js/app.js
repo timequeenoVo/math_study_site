@@ -460,22 +460,22 @@
       <div class="stats-grid">
         <div class="stat-card">
           <div class="stat-label">全站整合总题量</div>
-          <div class="stat-value" style="color:var(--primary)">${total}</div>
+          <div class="stat-value">${total}</div>
           <div class="stat-note">真题库 ${sbCount} · 数学I ${m1Count} · 数学II ${m2Count}</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">已掌握题目</div>
-          <div class="stat-value" style="color:#10b981">${doneCount}</div>
+          <div class="stat-value" style="color:var(--green-ink)">${doneCount}</div>
           <div class="stat-note">完成率 ${total ? (doneCount * 100 / total).toFixed(1) : 0}% · 错题待复习 ${reviewCount} 道</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">知识点精讲（含小例题）</div>
-          <div class="stat-value" style="color:#0284c7">${kpMastered} / ${totalKp}</div>
+          <div class="stat-value" style="color:var(--accent)">${kpMastered} / ${totalKp}</div>
           <div class="stat-note">覆盖数学I &amp; II 全部 ${state.allChapters.length} 个章节单元</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">核心战略覆盖</div>
-          <div class="stat-value" style="color:#7c3aed">M1–M4</div>
+          <div class="stat-value">M1–M4</div>
           <div class="stat-note">吃透 4 大重合模块 = 东北大100% + 东大6选3握4题</div>
         </div>
       </div>
@@ -878,8 +878,8 @@
           <span class="problem-id">${escapeHtml(p.id)}</span>
           ${p.pdfPage ? `<span class="badge badge-skip">PDF P.${p.pdfPage}</span>` : ''}
           <span style="margin-left:auto;display:flex;gap:6px;font-size:12px;">
-            ${userSt==='done' ? '<span style="color:#10b981;font-weight:700;">✅ 已掌握</span>' : ''}
-            ${userSt==='review' ? '<span style="color:#f59e0b;font-weight:700;">🔁 待复习</span>' : ''}
+            ${userSt==='done' ? '<span style="color:var(--green-ink);font-weight:700;">✅ 已掌握</span>' : ''}
+            ${userSt==='review' ? '<span style="color:var(--orange-ink);font-weight:700;">🔁 待复习</span>' : ''}
             ${isBm ? '<span>⭐</span>' : ''}
             ${hasNote ? '<span>📝</span>' : ''}
           </span>
@@ -1136,7 +1136,7 @@
                         </div>
                         <div class="kp-body" style="margin-bottom:0;">${renderRichMarkdown(kp.example.q)}</div>
                         <div class="mini-answer" id="ex-ans-${kpKey.replace(/:/g,'-')}" style="display:none;">
-                          <div style="font-size:12px;font-weight:700;color:#10b981;margin-bottom:6px;">【参考分步解答】</div>
+                          <div style="font-size:12px;font-weight:700;color:var(--green-ink);margin-bottom:6px;">【参考分步解答】</div>
                           ${renderRichMarkdown(kp.example.a)}
                         </div>
                       </div>
@@ -1408,22 +1408,22 @@
       <div class="stats-grid">
         <div class="stat-card">
           <div class="stat-label">必考公式掌握率（两校+东大保险）</div>
-          <div class="stat-value" style="color:var(--primary)">${examPct}%</div>
+          <div class="stat-value">${examPct}%</div>
           <div class="stat-note">已熟记 ${masteredExam} / ${examF.length} 条必考公式</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">✅ 已熟记公式</div>
-          <div class="stat-value" style="color:#10b981">${masteredAll}</div>
+          <div class="stat-value" style="color:var(--green-ink)">${masteredAll}</div>
           <div class="stat-note">全书共收录 ${allF.length} 条公式</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">🟡 有点模糊（待强化）</div>
-          <div class="stat-value" style="color:#f59e0b">${fuzzyAll}</div>
+          <div class="stat-value" style="color:var(--orange-ink)">${fuzzyAll}</div>
           <div class="stat-note">可在测验中选「专攻薄弱项」集中攻克</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">❌ 尚未掌握</div>
-          <div class="stat-value" style="color:#e11d48">${forgotAll}</div>
+          <div class="stat-value" style="color:var(--red-ink)">${forgotAll}</div>
           <div class="stat-note">数据自动绑定账号云同步</div>
         </div>
       </div>
@@ -1637,14 +1637,14 @@
           <button class="btn btn-primary" id="btnQuizReveal" style="width:100%;padding:12px;">👁️ 揭示标准公式与解析</button>
         ` : `
           <div class="math-box" style="text-align:center;">
-            <div style="font-size:12px;font-weight:700;color:#10b981;margin-bottom:6px;">标准公式 ${escapeHtml(f.eqNum || '')}</div>
+            <div style="font-size:12px;font-weight:700;color:var(--green-ink);margin-bottom:6px;">标准公式 ${escapeHtml(f.eqNum || '')}</div>
             <div style="font-size:18px;">$$${escapeHtml(f.full)}$$</div>
             ${f.hint ? `<div class="formula-hint" style="margin-top:10px;text-align:left;">💡 ${renderRichMarkdown(f.hint)}</div>` : ''}
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="btn btn-success" data-grade="mastered" style="flex:1;padding:11px;">✅ 秒答熟记</button>
             <button class="btn btn-warn" data-grade="fuzzy" style="flex:1;padding:11px;">🟡 有点模糊</button>
-            <button class="btn" data-grade="forgot" style="flex:1;padding:11px;border-color:#e11d48;color:#e11d48;">❌ 没记住</button>
+            <button class="btn" data-grade="forgot" style="flex:1;padding:11px;border-color:var(--red);color:var(--red-ink);">❌ 没记住</button>
           </div>
         `}
       `;

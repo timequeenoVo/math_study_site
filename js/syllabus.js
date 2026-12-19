@@ -2,11 +2,11 @@ window.MATH_SYLLABUS = {
   title: '东大精密工学 & 东北大机器人 修士数学备考系统',
   subtitle: '基于《演習 大学院入試問題 数学I・II》& my_study_bank 真题库',
   difficulties: [
-    { level: 1, name: 'Lv.1 基础入门', short: 'Lv.1', stars: '★☆☆☆☆', desc: '单知识点直接计算、教材基础公式与定义巩固', color: '#10b981' },
-    { level: 2, name: 'Lv.2 标准巩固', short: 'Lv.2', stars: '★★☆☆☆', desc: '教材经典例题、标准两步运算与常规题型训练', color: '#0ea5e9' },
-    { level: 3, name: 'Lv.3 考研常考', short: 'Lv.3', stars: '★★★☆☆', desc: '东北大数学A/B与中上国立大学主力真题难度', color: '#f59e0b' },
-    { level: 4, name: 'Lv.4 综合进阶', short: 'Lv.4', stars: '★★★★☆', desc: '东大/京大/东工大标准综合题、定理证明与跨考点联动', color: '#f97316' },
-    { level: 5, name: 'Lv.5 压轴挑战', short: 'Lv.5', stars: '★★★★★', desc: '东大/理学系高区分度压轴题、抽象证明与多模块融合', color: '#e11d48' }
+    { level: 1, name: 'Lv.1 基础入门', short: 'Lv.1', stars: '★☆☆☆☆', desc: '单知识点直接计算、教材基础公式与定义巩固', color: 'var(--lv1)' },
+    { level: 2, name: 'Lv.2 标准巩固', short: 'Lv.2', stars: '★★☆☆☆', desc: '教材经典例题、标准两步运算与常规题型训练', color: 'var(--lv2)' },
+    { level: 3, name: 'Lv.3 考研常考', short: 'Lv.3', stars: '★★★☆☆', desc: '东北大数学A/B与中上国立大学主力真题难度', color: 'var(--lv3)' },
+    { level: 4, name: 'Lv.4 综合进阶', short: 'Lv.4', stars: '★★★★☆', desc: '东大/京大/东工大标准综合题、定理证明与跨考点联动', color: 'var(--lv4)' },
+    { level: 5, name: 'Lv.5 压轴挑战', short: 'Lv.5', stars: '★★★★★', desc: '东大/理学系高区分度压轴题、抽象证明与多模块融合', color: 'var(--lv5)' }
   ],
   modules: [
     {
@@ -17,7 +17,7 @@ window.MATH_SYLLABUS = {
       priorityLabel: '两校核心 ★★★',
       todai: '★★★ 固定第 2 问（几何常并入第 4 问）',
       tohoku: '★★★ 数学 A 核心必考',
-      color: '#4f46e5',
+      color: '#48596e',
       subtopics: [
         { id: 'M1-1', name: '基础运算与特殊矩阵（§1–§2）', note: '伴随/正交/厄米/酉/正规矩阵、迹与分块运算', freq: '★★★' },
         { id: 'M1-2', name: '行列式与线性方程组（§3–§4）', note: '初等变换、分块行列式、秩、含参方程组讨论', freq: '★★★' },
@@ -36,7 +36,7 @@ window.MATH_SYLLABUS = {
       priorityLabel: '两校核心 ★★★',
       todai: '★★★ 固定第 4 问主体 + 全卷底层工具',
       tohoku: '★★★ 数学 A 核心（极爱考重积分与三大定理）',
-      color: '#0284c7',
+      color: '#46627c',
       subtopics: [
         { id: 'M2-1', name: '一元微分与泰勒展开（1. 微分）', note: '极限洛必达、高阶导数、泰勒展开、极值与曲率', freq: '★★★' },
         { id: 'M2-2', name: '一元积分与广义积分（2. 積分）', note: '换元分部、反常积分收敛性、高斯积分、弧长体积与含参积分', freq: '★★★' },
@@ -54,7 +54,7 @@ window.MATH_SYLLABUS = {
       priorityLabel: '两校核心 ★★★',
       todai: '★★★ 固定第 1 问常微分；偏微分并入第 5 问',
       tohoku: '★★★ 数学 B 必考主力',
-      color: '#0d9488',
+      color: '#456b65',
       subtopics: [
         { id: 'M3-1', name: '一阶常微分方程（1. 常微分 §1）', note: '变量分离、齐次、一阶线性、伯努利、全微分与克莱罗', freq: '★★★' },
         { id: 'M3-2', name: '高阶线性常微分与方程组（1. 常微分 §2–§5）', note: '特征根法、常数变易法、欧拉方程、联立方程组', freq: '★★★' },
@@ -70,7 +70,7 @@ window.MATH_SYLLABUS = {
       priorityLabel: '两校核心 ★★★',
       todai: '★★★ 第 5 问主力（特殊函数★，变分法☆）',
       tohoku: '★★★ 数学 B 四大板块之二（Γ/B必掌）',
-      color: '#7c3aed',
+      color: '#645675',
       subtopics: [
         { id: 'M4-1', name: '拉普拉斯变换（1. ラプラス変換 §1–§5）', note: '基本公式、部分分式/亥维赛德、卷积定理、解初值ODE', freq: '★★★' },
         { id: 'M4-2', name: '傅里叶级数与傅里叶变换（2. フーリエ解析）', note: '正余弦级数、帕塞瓦尔等式、级数求和、变换与热核PDE', freq: '★★★' },
@@ -86,7 +86,7 @@ window.MATH_SYLLABUS = {
       priorityLabel: '东大专用保险',
       todai: '★★★ 固定第 3 问，套路稳、性价比极高',
       tohoku: '☆ 机械系数学 A/B 一般不考',
-      color: '#db2777',
+      color: '#7d5260',
       subtopics: [
         { id: 'M5-1', name: '复数与正则函数（§1–§2）', note: '欧拉公式、多值对数、柯西-黎曼方程、调和函数', freq: '★★★' },
         { id: 'M5-2', name: '复积分与柯西定理/公式（§3）', note: 'ML不等式、柯西积分定理、高阶导数公式、刘维尔定理', freq: '★★★' },
@@ -103,7 +103,7 @@ window.MATH_SYLLABUS = {
       priorityLabel: '战略跳过',
       todai: '★★★ 第 6 问（6选3已有4~5道重合题，建议跳过）',
       tohoku: '☆ 机械系数学 A/B 不考',
-      color: '#64748b',
+      color: '#71717a',
       subtopics: [
         { id: 'M6-1', name: '排列组合与概率论（§1–§2）', note: '条件概率、贝叶斯、期望方差、常用分布与特征函数', freq: '☆' },
         { id: 'M6-2', name: '数理统计与随机过程（§3–§4）', note: '中心极限定理、极大似然估计、马尔可夫链', freq: '☆' }
