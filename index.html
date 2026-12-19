@@ -6,6 +6,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>修士数学备考系统｜东大精密工学 &amp; 东北大机器人</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
   <!-- KaTeX for crisp LaTeX rendering -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
@@ -27,34 +30,41 @@
           <h1>修士数学学习站</h1>
           <p>东大精密工学 · 东北大机器人</p>
         </div>
-        <button class="sidebar-close-btn" id="btnCloseSidebar" aria-label="关闭菜单">✕</button>
+        <button class="sidebar-close-btn" id="btnCloseSidebar" aria-label="关闭菜单">
+          <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
       <div class="nav-section">
-        <div class="nav-label">学习导航</div>
+        <div class="nav-label">Index</div>
         <button class="nav-item active" data-view="dashboard">
-          <span>📊</span><span>考纲总览与路线图</span>
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <span>考纲总览与路线图</span>
         </button>
         <button class="nav-item" data-view="problems">
-          <span>🎯</span><span>考点题库 · 5级刷题</span>
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="3" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21"/></svg>
+          <span>考点题库 · 5级刷题</span>
           <span class="nav-count" id="navTotalProblems">0</span>
         </button>
         <button class="nav-item" data-view="knowledge">
-          <span>📚</span><span>数学I&amp;II 知识点学习</span>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>
+          <span>数学I&amp;II 知识点学习</span>
           <span class="nav-count" id="navTotalChapters">0</span>
         </button>
         <button class="nav-item" data-view="formulas">
-          <span>🧪</span><span>公式大全 &amp; 掌握度检测</span>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 4H6l6 8-6 8h12"/></svg>
+          <span>公式大全 &amp; 掌握检测</span>
           <span class="nav-count" id="navTotalFormulas">0</span>
         </button>
         <button class="nav-item" data-view="review">
-          <span>🔖</span><span>错题本与收藏夹</span>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          <span>错题本与收藏夹</span>
           <span class="nav-count" id="navReviewCount">0</span>
         </button>
       </div>
 
       <div class="nav-section" style="padding-bottom:2px;">
-        <div class="nav-label">快速进入模块</div>
+        <div class="nav-label">Modules</div>
       </div>
       <div class="sidebar-modules" id="sidebarModules"></div>
 
@@ -64,26 +74,38 @@
             <span class="sync-dot dot-local" id="syncDot"></span>
             <div class="account-info">
               <div class="account-email" id="accountEmailText">未登录（本地模式）</div>
-              <div class="account-sync-msg" id="accountSyncMsg">点击登录开启云端 RLS 隔离同步</div>
+              <div class="account-sync-msg" id="accountSyncMsg">登录账号开启云端同步</div>
             </div>
           </div>
           <div class="account-actions" id="accountActions">
-            <button class="footer-btn account-primary-btn" id="btnOpenAuthModal">🔐 账号登录 / 云同步</button>
+            <button class="footer-btn account-primary-btn" id="btnOpenAuthModal">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <span>账号登录</span>
+            </button>
           </div>
         </div>
         <div class="progress-mini">
           <div style="display:flex;justify-content:space-between;">
             <span>总刷题进度</span>
-            <strong id="sidebarProgressText">0 / 0</strong>
+            <strong id="sidebarProgressText" style="font-family:var(--font-mono);">0 / 0</strong>
           </div>
           <div class="progress-mini-bar">
             <div class="progress-mini-fill" id="sidebarProgressBar" style="width:0%"></div>
           </div>
         </div>
         <div class="footer-actions">
-          <button class="footer-btn" id="btnToggleTheme" title="切换深浅色主题">🌓 主题</button>
-          <button class="footer-btn" id="btnExportData" title="导出学习进度备份">💾 备份</button>
-          <button class="footer-btn" id="btnImportData" title="恢复学习进度">📂 恢复</button>
+          <button class="footer-btn" id="btnToggleTheme" title="切换深浅色主题">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span>主题</span>
+          </button>
+          <button class="footer-btn" id="btnExportData" title="导出学习进度备份">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>备份</span>
+          </button>
+          <button class="footer-btn" id="btnImportData" title="恢复学习进度">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>恢复</span>
+          </button>
           <input type="file" id="importFileInput" accept=".json" style="display:none" />
         </div>
       </div>
@@ -93,7 +115,9 @@
     <div class="main-content">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="mobile-menu-btn" id="btnMobileMenu" aria-label="打开菜单">☰</button>
+          <button class="mobile-menu-btn" id="btnMobileMenu" aria-label="打开菜单">
+            <svg class="ico" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
           <div class="topbar-title-wrap">
             <div class="topbar-title" id="topbarTitle">考纲总览与路线图</div>
             <div class="topbar-sub" id="topbarSub">东京大学（精密工学）× 东北大学（ロボティクス）全考点对齐</div>
@@ -102,11 +126,20 @@
         <div class="topbar-actions">
           <div class="timer-pill" title="刷题计时器（东北大单科60分钟，东大150分钟）">
             <span id="timerDisplay">00:00</span>
-            <button class="btn btn-sm btn-ghost" id="btnTimerToggle" style="padding:2px 6px;">▶</button>
-            <button class="btn btn-sm btn-ghost" id="btnTimerReset" style="padding:2px 6px;">↺</button>
+            <button class="btn btn-sm btn-ghost" id="btnTimerToggle" style="padding:2px 5px;" aria-label="开始或暂停计时">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </button>
+            <button class="btn btn-sm btn-ghost" id="btnTimerReset" style="padding:2px 5px;" aria-label="重置计时">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            </button>
           </div>
-          <button class="topbar-icon-btn" id="btnTopTheme" title="切换深浅色主题">🌓</button>
-          <button class="btn btn-primary btn-sm" id="btnRandomProblem" title="随机抽一道题">🎲<span class="btn-label-desktop"> 随机抽题</span></button>
+          <button class="topbar-icon-btn" id="btnTopTheme" title="切换深浅色主题" aria-label="切换深浅色主题">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <button class="btn btn-primary btn-sm" id="btnRandomProblem" title="随机抽一道题">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+            <span class="btn-label-desktop">随机抽题</span>
+          </button>
         </div>
       </header>
 
@@ -115,26 +148,26 @@
       </main>
     </div>
 
-    <!-- iOS-style Mobile Bottom Tab Bar -->
+    <!-- Mobile Bottom Tab Bar -->
     <nav class="mobile-tabbar" id="mobileTabbar" aria-label="底部导航">
       <button class="mobile-tab active" data-view="dashboard">
-        <span class="mobile-tab-icon">📊</span>
+        <span class="mobile-tab-icon"><svg class="ico ico-lg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
         <span class="mobile-tab-label">考纲</span>
       </button>
       <button class="mobile-tab" data-view="problems">
-        <span class="mobile-tab-icon">🎯</span>
+        <span class="mobile-tab-icon"><svg class="ico ico-lg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></span>
         <span class="mobile-tab-label">题库</span>
       </button>
       <button class="mobile-tab" data-view="knowledge">
-        <span class="mobile-tab-icon">📚</span>
+        <span class="mobile-tab-icon"><svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg></span>
         <span class="mobile-tab-label">知识点</span>
       </button>
       <button class="mobile-tab" data-view="formulas">
-        <span class="mobile-tab-icon">🧪</span>
+        <span class="mobile-tab-icon"><svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M18 4H6l6 8-6 8h12"/></svg></span>
         <span class="mobile-tab-label">公式</span>
       </button>
       <button class="mobile-tab" data-view="review">
-        <span class="mobile-tab-icon">🔖</span>
+        <span class="mobile-tab-icon"><svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span>
         <span class="mobile-tab-label">复习</span>
       </button>
     </nav>
@@ -146,29 +179,35 @@
       <div class="modal-header">
         <div style="min-width:0;flex:1;">
           <div id="modalBadges" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;"></div>
-          <h2 id="modalTitle" style="font-size:17px;line-height:1.35;"></h2>
+          <h2 id="modalTitle" style="font-size:17px;line-height:1.4;"></h2>
         </div>
-        <button class="btn btn-sm" id="btnCloseModal">✕ 关闭</button>
+        <button class="btn btn-sm" id="btnCloseModal" aria-label="关闭">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <span>关闭</span>
+        </button>
       </div>
       <div class="modal-body" id="modalBody"></div>
       <div class="modal-footer" id="modalFooter"></div>
     </div>
   </div>
 
-  <!-- Auth & Supabase Config Modal -->
+  <!-- Auth Modal -->
   <div class="modal-backdrop" id="authModal">
     <div class="modal-dialog auth-dialog" role="dialog" aria-modal="true">
       <div class="modal-header">
         <div>
           <h2 id="authModalTitle" style="font-size:17px;">云端账号与同步管理</h2>
         </div>
-        <button class="btn btn-sm" id="btnCloseAuthModal">✕ 关闭</button>
+        <button class="btn btn-sm" id="btnCloseAuthModal" aria-label="关闭">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <span>关闭</span>
+        </button>
       </div>
       <div class="modal-body" id="authModalBody"></div>
     </div>
   </div>
 
-  <!-- Syllabus & Data Bundles (works offline via file:// and over HTTP with zero CORS issues) -->
+  <!-- Syllabus & Data Bundles -->
   <script src="js/supabase-config.js"></script>
   <script src="js/supabase-sync.js"></script>
   <script src="js/syllabus.js"></script>
