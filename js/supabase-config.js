@@ -7,6 +7,6 @@
  * 所有数据读写权限已通过 supabase/schema.sql 中的 user_id + RLS 严格隔离。
  */
 window.SUPABASE_CONFIG = {
-  url: '',      // 例如: 'https://xxxxxxxxxxxx.supabase.co'
-  anonKey: ''   // 例如: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+  url: 'https://wemaegitvqhxktvsyhui.supabase.co',
+  anonKey: 'sb_publishable_HlelbVZ0hDUuQhA-ipU5uA__jz1uKnV'
 };
