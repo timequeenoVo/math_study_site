@@ -896,8 +896,6 @@
     const userSt = state.user.status[p.id] || '';
     const isBm = !!state.user.bookmarks[p.id];
     const hasNote = !!(state.user.notes[p.id] && state.user.notes[p.id].trim());
-    const snippetSource = p.qZh || p.qJp || '';
-    const snippet = snippetSource.replace(/\s+/g, ' ').slice(0, 180);
 
     return `
       <div class="problem-item ${userSt==='done'?'status-done':(userSt==='review'?'status-review':'')}" data-open-prob="${escapeHtml(p.id)}">
@@ -915,10 +913,11 @@
           </span>
         </div>
         <div class="problem-title">${escapeHtml(p.title)}</div>
-        <div class="problem-snippet">${escapeHtml(snippet)}</div>
-        <div class="problem-tags">
-          ${(p.tags || []).slice(0, 6).map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}
-        </div>
+        ${(p.tags && p.tags.length) ? `
+          <div class="problem-tags">
+            ${p.tags.slice(0, 6).map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}
+          </div>
+        ` : ''}
       </div>
     `;
   }
