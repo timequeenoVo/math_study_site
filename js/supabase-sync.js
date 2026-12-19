@@ -11,17 +11,10 @@
   const noteTimers = {};
 
   function readSavedConfig() {
-    let saved = { url: '', anonKey: '' };
-    try {
-      const raw = localStorage.getItem(CFG_STORAGE_KEY);
-      if (raw) saved = Object.assign(saved, JSON.parse(raw));
-    } catch (e) {
-      console.warn('Failed to read saved Supabase config:', e);
-    }
     const fileCfg = window.SUPABASE_CONFIG || {};
     return {
-      url: (saved.url || fileCfg.url || '').trim().replace(/\/+$/, ''),
-      anonKey: (saved.anonKey || fileCfg.anonKey || '').trim()
+      url: (fileCfg.url || '').trim().replace(/\/+$/, ''),
+      anonKey: (fileCfg.anonKey || '').trim()
     };
   }
 

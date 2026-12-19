@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>修士数学备考系统｜东大精密工学 &amp; 东北大机器人</title>
   <link rel="stylesheet" href="css/style.css" />
   <!-- KaTeX for crisp LaTeX rendering -->
@@ -14,12 +16,18 @@
 </head>
 <body>
   <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
     <!-- Sidebar -->
     <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <span class="brand-badge">UTokyo × Tohoku</span>
-        <h1>修士数学考试学习站</h1>
-        <p>东大精密工学 · 东北大机器人</p>
+        <div>
+          <span class="brand-badge">UTokyo × Tohoku</span>
+          <h1>修士数学学习站</h1>
+          <p>东大精密工学 · 东北大机器人</p>
+        </div>
+        <button class="sidebar-close-btn" id="btnCloseSidebar" aria-label="关闭菜单">✕</button>
       </div>
 
       <div class="nav-section">
@@ -34,6 +42,10 @@
         <button class="nav-item" data-view="knowledge">
           <span>📚</span><span>数学I&amp;II 知识点学习</span>
           <span class="nav-count" id="navTotalChapters">0</span>
+        </button>
+        <button class="nav-item" data-view="formulas">
+          <span>🧪</span><span>公式大全 &amp; 掌握度检测</span>
+          <span class="nav-count" id="navTotalFormulas">0</span>
         </button>
         <button class="nav-item" data-view="review">
           <span>🔖</span><span>错题本与收藏夹</span>
@@ -81,8 +93,8 @@
     <div class="main-content">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="mobile-menu-btn" id="btnMobileMenu">☰</button>
-          <div>
+          <button class="mobile-menu-btn" id="btnMobileMenu" aria-label="打开菜单">☰</button>
+          <div class="topbar-title-wrap">
             <div class="topbar-title" id="topbarTitle">考纲总览与路线图</div>
             <div class="topbar-sub" id="topbarSub">东京大学（精密工学）× 东北大学（ロボティクス）全考点对齐</div>
           </div>
@@ -93,7 +105,8 @@
             <button class="btn btn-sm btn-ghost" id="btnTimerToggle" style="padding:2px 6px;">▶</button>
             <button class="btn btn-sm btn-ghost" id="btnTimerReset" style="padding:2px 6px;">↺</button>
           </div>
-          <button class="btn btn-primary btn-sm" id="btnRandomProblem">🎲 随机抽题</button>
+          <button class="topbar-icon-btn" id="btnTopTheme" title="切换深浅色主题">🌓</button>
+          <button class="btn btn-primary btn-sm" id="btnRandomProblem" title="随机抽一道题">🎲<span class="btn-label-desktop"> 随机抽题</span></button>
         </div>
       </header>
 
@@ -101,6 +114,30 @@
         <div class="empty-state">正在加载题库与知识点数据…</div>
       </main>
     </div>
+
+    <!-- iOS-style Mobile Bottom Tab Bar -->
+    <nav class="mobile-tabbar" id="mobileTabbar" aria-label="底部导航">
+      <button class="mobile-tab active" data-view="dashboard">
+        <span class="mobile-tab-icon">📊</span>
+        <span class="mobile-tab-label">考纲</span>
+      </button>
+      <button class="mobile-tab" data-view="problems">
+        <span class="mobile-tab-icon">🎯</span>
+        <span class="mobile-tab-label">题库</span>
+      </button>
+      <button class="mobile-tab" data-view="knowledge">
+        <span class="mobile-tab-icon">📚</span>
+        <span class="mobile-tab-label">知识点</span>
+      </button>
+      <button class="mobile-tab" data-view="formulas">
+        <span class="mobile-tab-icon">🧪</span>
+        <span class="mobile-tab-label">公式</span>
+      </button>
+      <button class="mobile-tab" data-view="review">
+        <span class="mobile-tab-icon">🔖</span>
+        <span class="mobile-tab-label">复习</span>
+      </button>
+    </nav>
   </div>
 
   <!-- Problem Reader Modal -->
@@ -123,7 +160,6 @@
     <div class="modal-dialog auth-dialog" role="dialog" aria-modal="true">
       <div class="modal-header">
         <div>
-          <span class="badge badge-core" style="margin-bottom:4px;">🔒 Supabase Auth + RLS 行级权限隔离</span>
           <h2 id="authModalTitle" style="font-size:17px;">云端账号与同步管理</h2>
         </div>
         <button class="btn btn-sm" id="btnCloseAuthModal">✕ 关闭</button>
@@ -148,6 +184,12 @@
   <script src="data/knowledge_m4.js"></script>
   <script src="data/knowledge_m5.js"></script>
   <script src="data/knowledge_m6.js"></script>
+  <script src="data/catalog_m1.js"></script>
+  <script src="data/catalog_m2.js"></script>
+  <script src="data/catalog_m3.js"></script>
+  <script src="data/catalog_m4.js"></script>
+  <script src="data/catalog_m5.js"></script>
+  <script src="data/catalog_m6.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

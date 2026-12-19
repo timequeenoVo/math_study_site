@@ -43,7 +43,39 @@
     knowledge: {
       bookFilter: 'ALL', // ALL | 数学I | 数学II
       chapterId: 'ch1-1',
+      mode: 'catalog', // catalog (教材全知识点+公式) | guides (基础/标准/进阶精讲+例题)
+      examFilter: 'ALL', // ALL | exam_needed | must | todai | optional | skip
       tier: 'all' // all | basic | standard | advanced
+    },
+    // Catalog & Formula state
+    catalogByChapter: {},
+    allFormulas: [],
+    formulaMap: {},
+    formulasView: {
+      tab: 'list', // list | quiz
+      module: 'ALL',
+      chapterId: 'ALL',
+      examFilter: 'exam_needed', // ALL | exam_needed | must | todai | optional | skip
+      masteryFilter: 'ALL', // ALL | untested | forgot | fuzzy | mastered
+      query: '',
+      maskAll: false,
+      revealedIds: {},
+      page: 1,
+      pageSize: 30
+    },
+    quiz: {
+      active: false,
+      finished: false,
+      mode: 'flashcard', // flashcard | mcq_formula | mcq_name
+      scope: 'exam_needed', // exam_needed | must | weak | module | chapter | all
+      moduleId: 'M1',
+      chapterId: 'ch1-1',
+      count: 15,
+      items: [],
+      index: 0,
+      revealed: false,
+      selectedOpt: null,
+      results: [] // { id, correct: 'mastered'|'fuzzy'|'forgot' }
     },
     // Review view tab
     reviewTab: 'review', // review | bookmarked | done
@@ -56,7 +88,7 @@
     timerRunning: false,
     timerHandle: null,
     // Auth modal tab
-    authTab: 'login', // login | signup | config
+    authTab: 'login', // login | signup
     authFeedback: null, // { type: 'error'|'ok'|'info', text: string }
     // Persisted user progress (isolated per user_id!)
     activeUserId: null,
@@ -153,6 +185,85 @@
     });
     state.allChapters = chapters;
     if (chapters.length > 0) state.knowledge.chapterId = chapters[0].id;
+
+    // Index full textbook catalogs & flatten all numbered/key formulas
+    const catStore = window.MATH_CATALOG || {};
+    const allF = [];
+    ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'].forEach(mod => {
+      (catStore[mod] || []).forEach(catCh => {
+        state.catalogByChapter[catCh.chapterId] = catCh;
+        (catCh.sections || []).forEach((sec, sIdx) => {
+          (sec.items || []).forEach((it, iIdx) => {
+            const effStatus = it.examStatus || sec.examStatus || 'must';
+            const effNote = it.examNote || sec.examNote || '';
+            (it.formulas || []).forEach((f, fIdx) => {
+              const fid = `${catCh.chapterId}:${sIdx}:${iIdx}:${fIdx}`;
+              const entry = Object.assign({}, f, {
+                id: fid,
+                book: catCh.book,
+                module: catCh.module || mod,
+                chapterId: catCh.chapterId,
+                chapterTitle: catCh.chapterTitle,
+                pdf: catCh.pdf,
+                pdfPage: sec.pdfPage || 0,
+                secCode: sec.secCode,
+                secTitle: sec.title,
+                itemCode: it.code,
+                itemTitle: it.title,
+                examStatus: effStatus,
+                examNote: effNote
+              });
+              allF.push(entry);
+              state.formulaMap[fid] = entry;
+            });
+          });
+        });
+      });
+    });
+    state.allFormulas = allF;
+  }
+
+  // ---------------- Formula Mastery Helpers (Synced via kpDone -> Supabase RLS) ----------------
+  function getFormulaMastery(fid) {
+    const kd = state.user.kpDone || {};
+    if (kd[`fm:mastered:${fid}`]) return 'mastered';
+    if (kd[`fm:fuzzy:${fid}`]) return 'fuzzy';
+    if (kd[`fm:forgot:${fid}`]) return 'forgot';
+    return '';
+  }
+
+  function setFormulaMastery(fid, level) {
+    const kd = state.user.kpDone;
+    const levels = ['mastered', 'fuzzy', 'forgot'];
+    levels.forEach(lv => {
+      const k = `fm:${lv}:${fid}`;
+      const val = (lv === level);
+      if (!!kd[k] !== val) {
+        if (val) kd[k] = true;
+        else delete kd[k];
+        if (window.MathSupabase && window.MathSupabase.isSignedIn()) {
+          window.MathSupabase.syncKnowledgePoint(k, val);
+        }
+      }
+    });
+    saveUserData();
+  }
+
+  function examStatusBadgeHtml(status, note) {
+    const map = {
+      must: { cls: 'exam-tag-must', label: '🔴 两校必考' },
+      todai: { cls: 'exam-tag-todai', label: '🟣 东大必考/保险' },
+      optional: { cls: 'exam-tag-optional', label: '🟡 了解/选学' },
+      skip: { cls: 'exam-tag-skip', label: '⚪ 可战略省略' }
+    };
+    const m = map[status] || map.must;
+    return `<span class="badge ${m.cls}" title="${escapeHtml(note || '')}">${m.label}</span>`;
+  }
+
+  function matchesExamFilter(status, filterVal) {
+    if (filterVal === 'ALL') return true;
+    if (filterVal === 'exam_needed') return status === 'must' || status === 'todai';
+    return status === filterVal;
   }
 
   // ---------------- Safe Markdown + KaTeX Renderer ----------------
@@ -284,6 +395,8 @@
 
     document.getElementById('navTotalProblems').textContent = total;
     document.getElementById('navTotalChapters').textContent = state.allChapters.length;
+    const nfEl = document.getElementById('navTotalFormulas');
+    if (nfEl) nfEl.textContent = state.allFormulas.length;
     document.getElementById('navReviewCount').textContent = reviewCount + bmCount;
     document.getElementById('sidebarProgressText').textContent = `${doneCount} / ${total}`;
     const pct = total ? Math.round((doneCount / total) * 100) : 0;
@@ -292,13 +405,14 @@
 
   function switchView(view) {
     state.view = view;
-    document.querySelectorAll('.nav-item[data-view]').forEach(b => {
+    document.querySelectorAll('.nav-item[data-view], .mobile-tab[data-view]').forEach(b => {
       b.classList.toggle('active', b.dataset.view === view);
     });
     const titles = {
       dashboard: ['考纲总览与路线图', '东京大学（精密工学）× 东北大学（ロボティクス）全考点对齐'],
       problems: ['考点题库 · 5 级难度刷题', '完整整合 my_study_bank 真题与《数学 I・II》例題/問題研究'],
-      knowledge: ['数学 I & II 章节知识点学习', '每章分为 基础 / 标准 / 进阶 三梯度，每条知识点均配小例题与解析'],
+      knowledge: ['数学 I & II 全知识点与公式学习', '逐章完整列出教材 §1–§N 全部条目与公式（标明必考/省略）+ 基础/标准/进阶精讲与小例题'],
+      formulas: ['公式大全 & 掌握度检测小练习', '覆盖《数学 I & II》全部 649 条编号公式 + 94 条核心定义，支持遮罩默写与四选一测验'],
       review: ['错题本与收藏夹', '集中复盘待复习错题、收藏好题与个人笔记']
     };
     document.getElementById('topbarTitle').textContent = titles[view][0];
@@ -307,6 +421,7 @@
     if (view === 'dashboard') renderDashboard();
     else if (view === 'problems') renderProblemBank();
     else if (view === 'knowledge') renderKnowledgeView();
+    else if (view === 'formulas') renderFormulasView();
     else if (view === 'review') renderReviewView();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -325,7 +440,7 @@
     state.allChapters.forEach(ch => {
       totalKp += ch.levels.basic.length + ch.levels.standard.length + ch.levels.advanced.length;
     });
-    const kpMastered = Object.keys(state.user.kpDone).filter(k => state.user.kpDone[k]).length;
+    const kpMastered = Object.keys(state.user.kpDone).filter(k => !k.startsWith('fm:') && state.user.kpDone[k]).length;
 
     // Difficulty counts
     const diffCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -368,6 +483,7 @@
       <div class="grid-2">
         <div class="card">
           <div class="section-heading">🏫 两校考情对比与战略定位</div>
+          <div class="table-wrap">
           <table class="exam-table">
             <thead>
               <tr><th style="width:92px;">维度</th><th>东京大学 精密工学専攻</th><th>东北大学 ロボティクス専攻</th></tr>
@@ -395,6 +511,7 @@
               </tr>
             </tbody>
           </table>
+          </div>
         </div>
 
         <div class="card">
@@ -483,6 +600,7 @@
 
         <div class="card">
           <div class="section-heading">✂️ 精准取舍与战略跳过清单（省 30%–40% 时间）</div>
+          <div class="table-wrap">
           <table class="exam-table">
             <thead><tr><th>对应内容</th><th style="width:96px;">策略</th><th>原因说明</th></tr></thead>
             <tbody>
@@ -495,6 +613,7 @@
               `).join('')}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
     `;
@@ -616,7 +735,7 @@
 
     body.innerHTML = `
       <div class="filter-panel">
-        <div class="filter-row">
+        <div class="filter-row filter-row-wrap">
           <input class="search-input" id="pbSearch" type="text" value="${escapeHtml(f.query)}" placeholder="搜索大学名（如 東京大学 / 東北大学）、考点标签（如 Jordan / Stokes / ラプラス）、题号（如 例題 1.5）..." />
           <select class="select-input" id="pbSource">
             <option value="ALL" ${f.source==='ALL'?'selected':''}>全部来源</option>
@@ -780,7 +899,7 @@
     });
   }
 
-  // ---------------- View 3: Knowledge Learning ----------------
+  // ---------------- View 3: Knowledge Learning (Full Textbook Catalog + Tiered Guides) ----------------
   function renderKnowledgeView() {
     const body = document.getElementById('pageBody');
     const kState = state.knowledge;
@@ -790,39 +909,153 @@
     let currentCh = filteredChapters.find(c => c.id === kState.chapterId) || filteredChapters[0];
     if (currentCh) kState.chapterId = currentCh.id;
 
-    // Group chapters by book
     const m1Chs = filteredChapters.filter(c => c.book === '数学I');
     const m2Chs = filteredChapters.filter(c => c.book === '数学II');
 
-    // Count linked problems
     const linkedProbs = currentCh
       ? state.allProblems.filter(p => currentCh.linkedSubtopics.includes(p.subtopic) || (p.allSubtopics && p.allSubtopics.some(s => currentCh.linkedSubtopics.includes(s))))
       : [];
+    const currentCat = currentCh ? state.catalogByChapter[currentCh.chapterId || currentCh.id] : null;
+    const chFormulas = currentCh ? state.allFormulas.filter(f => f.chapterId === currentCh.id) : [];
 
     const tiersToShow = kState.tier === 'all' ? ['basic', 'standard', 'advanced'] : [kState.tier];
     const tierMeta = {
-      basic: { label: '基础 · Basic', pillCls: 'pill-basic', cardCls: 'tier-basic', desc: '核心定义、必背公式与基本运算规律' },
-      standard: { label: '标准 · Standard', pillCls: 'pill-standard', cardCls: 'tier-standard', desc: '两校高频主力题型、标准计算方法与定理应用' },
-      advanced: { label: '进阶 · Advanced', pillCls: 'pill-advanced', cardCls: 'tier-advanced', desc: '东大区分度证明、跨模块综合与高阶技巧' }
+      basic: { label: '基础 · Basic', pillCls: 'pill-basic', cardCls: 'tier-basic' },
+      standard: { label: '标准 · Standard', pillCls: 'pill-standard', cardCls: 'tier-standard' },
+      advanced: { label: '进阶 · Advanced', pillCls: 'pill-advanced', cardCls: 'tier-advanced' }
     };
 
     const renderChBtn = (ch) => {
-      const totalK = ch.levels.basic.length + ch.levels.standard.length + ch.levels.advanced.length;
-      let doneK = 0;
-      ['basic', 'standard', 'advanced'].forEach(t => {
-        ch.levels[t].forEach((_, i) => {
-          if (state.user.kpDone[`${ch.id}:${t}:${i}`]) doneK++;
+      const cat = state.catalogByChapter[ch.id];
+      let secCount = 0, itemCount = 0, fCount = 0;
+      if (cat) {
+        secCount = (cat.sections || []).length;
+        (cat.sections || []).forEach(s => {
+          itemCount += (s.items || []).length;
+          (s.items || []).forEach(it => { fCount += (it.formulas || []).length; });
         });
-      });
+      }
       return `
         <button class="chapter-btn ${ch.id === currentCh.id ? 'active' : ''}" data-select-ch="${ch.id}">
           <span>${ch.chapterNum} · ${ch.title.split('（')[0]}</span>
-          <span class="chapter-btn-sub">已掌握 ${doneK}/${totalK} · ${ch.priority === 'core' ? '核心必拿' : (ch.priority === 'optional' ? '东大保险' : '战略跳过')}</span>
+          <span class="chapter-btn-sub">${secCount}节 · ${itemCount}项 · ${fCount}公式 · ${ch.priority === 'core' ? '必考' : (ch.priority === 'optional' ? '东大保险' : '可省略')}</span>
         </button>
       `;
     };
 
+    // Build Full Textbook Catalog HTML for current chapter
+    let catalogHtml = '';
+    if (currentCh && kState.mode === 'catalog') {
+      if (!currentCat) {
+        catalogHtml = `<div class="card empty-state">本章完整教材目录加载中…</div>`;
+      } else {
+        const secs = currentCat.sections || [];
+        let totalItems = 0, mustItems = 0, skipItems = 0;
+        secs.forEach(s => (s.items || []).forEach(it => {
+          const st = it.examStatus || s.examStatus || 'must';
+          totalItems++;
+          if (st === 'must' || st === 'todai') mustItems++;
+          if (st === 'skip') skipItems++;
+        }));
+
+        const secBlocks = secs.map((sec, sIdx) => {
+          const visibleItems = (sec.items || []).map((it, iIdx) => ({ it, iIdx })).filter(({ it }) => {
+            const st = it.examStatus || sec.examStatus || 'must';
+            return matchesExamFilter(st, kState.examFilter);
+          });
+          if (visibleItems.length === 0) return '';
+          const secStatus = sec.examStatus || 'must';
+          const pdfLink = currentCat.pdf && sec.pdfPage ? `../${encodeURIComponent(currentCat.pdf)}#page=${sec.pdfPage}` : '';
+
+          return `
+            <div class="sec-block ${secStatus === 'skip' ? 'is-skip' : ''}">
+              <div class="sec-block-head">
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+                  <span class="sec-block-title">${escapeHtml(sec.secCode)} ${escapeHtml(sec.title)}</span>
+                  ${examStatusBadgeHtml(secStatus, sec.examNote)}
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  ${sec.examNote ? `<span style="font-size:12px;color:var(--text-soft);">${escapeHtml(sec.examNote)}</span>` : ''}
+                  ${pdfLink ? `<a class="btn btn-sm" href="${pdfLink}" target="_blank" rel="noopener">📖 原版 PDF P.${sec.pdfPage}</a>` : ''}
+                </div>
+              </div>
+              <div>
+                ${visibleItems.map(({ it, iIdx }) => {
+                  const st = it.examStatus || secStatus;
+                  const note = it.examNote || '';
+                  return `
+                    <div class="sec-item ${st === 'skip' ? 'is-skip-item' : ''}">
+                      <div class="sec-item-head">
+                        <span class="sec-item-code">${escapeHtml(it.code)}</span>
+                        <span class="sec-item-title">${escapeHtml(it.title)}</span>
+                        ${examStatusBadgeHtml(st, note)}
+                        ${note ? `<span style="font-size:11.5px;color:var(--text-soft);">${escapeHtml(note)}</span>` : ''}
+                      </div>
+                      ${it.summary ? `<div class="sec-item-summary">${renderRichMarkdown(it.summary)}</div>` : ''}
+                      ${(it.formulas && it.formulas.length) ? `
+                        <div class="formula-list">
+                          ${it.formulas.map((f, fIdx) => {
+                            const fid = `${currentCh.id}:${sIdx}:${iIdx}:${fIdx}`;
+                            const m = getFormulaMastery(fid);
+                            return `
+                              <div class="formula-row ${m ? 'm-' + m : ''}">
+                                <div class="formula-row-top">
+                                  ${f.eqNum ? `<span class="eq-num-badge">${escapeHtml(f.eqNum)}</span>` : '<span class="eq-num-badge">要点</span>'}
+                                  <strong>${escapeHtml(f.name || '')}</strong>
+                                  <div class="mastery-btns">
+                                    <button class="m-btn ${m==='mastered'?'active-mastered':''}" data-set-fm="${fid}" data-fm-lv="mastered" title="标记为已熟记">✅ 熟记</button>
+                                    <button class="m-btn ${m==='fuzzy'?'active-fuzzy':''}" data-set-fm="${fid}" data-fm-lv="fuzzy" title="标记为模糊待强化">🟡 模糊</button>
+                                    <button class="m-btn ${m==='forgot'?'active-forgot':''}" data-set-fm="${fid}" data-fm-lv="forgot" title="标记为未掌握">❌ 未掌</button>
+                                  </div>
+                                </div>
+                                <div class="formula-math-display">$$${escapeHtml(f.full || '')}$$</div>
+                                ${f.hint ? `<div class="formula-hint">💡 ${renderRichMarkdown(f.hint)}</div>` : ''}
+                              </div>
+                            `;
+                          }).join('')}
+                        </div>
+                      ` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        catalogHtml = `
+          <div class="filter-panel" style="padding:12px 16px;">
+            <div class="filter-row">
+              <span class="filter-label">考纲筛选：</span>
+              <button class="chip ${kState.examFilter==='ALL'?'active':''}" data-kef="ALL">全部 (${totalItems}项 / ${chFormulas.length}公式)</button>
+              <button class="chip ${kState.examFilter==='exam_needed'?'active':''}" data-kef="exam_needed">🔥 只看我要考的 (${mustItems})</button>
+              <button class="chip ${kState.examFilter==='must'?'active':''}" data-kef="must">🔴 两校必考</button>
+              <button class="chip ${kState.examFilter==='todai'?'active':''}" data-kef="todai">🟣 东大保险</button>
+              <button class="chip ${kState.examFilter==='optional'?'active':''}" data-kef="optional">🟡 了解选学</button>
+              <button class="chip ${kState.examFilter==='skip'?'active':''}" data-kef="skip">⚪ 可战略省略 (${skipItems})</button>
+            </div>
+          </div>
+          ${secBlocks || '<div class="card empty-state">本章在该考纲筛选下没有条目，可切换为「全部」查看。</div>'}
+        `;
+      }
+    }
+
     body.innerHTML = `
+      <div class="mobile-chapter-picker">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <button class="chip ${kState.bookFilter==='ALL'?'active':''}" data-kbook="ALL" style="flex:1;text-align:center;">全部</button>
+          <button class="chip ${kState.bookFilter==='数学I'?'active':''}" data-kbook="数学I" style="flex:1;text-align:center;">数学 I</button>
+          <button class="chip ${kState.bookFilter==='数学II'?'active':''}" data-kbook="数学II" style="flex:1;text-align:center;">数学 II</button>
+        </div>
+        <select class="select-input" id="mobileChapterSel" style="width:100%;">
+          ${filteredChapters.map(ch => `
+            <option value="${ch.id}" ${currentCh && ch.id === currentCh.id ? 'selected' : ''}>
+              ${ch.book} · ${ch.chapterNum} ${ch.title.split('（')[0]}
+            </option>
+          `).join('')}
+        </select>
+      </div>
+
       <div class="knowledge-layout">
         <aside class="chapter-nav">
           <div style="display:flex;gap:5px;margin-bottom:8px;">
@@ -836,68 +1069,82 @@
 
         <section id="knowledgeMain">
           ${currentCh ? `
-            <div class="card" style="margin-bottom:16px;">
+            <div class="card" style="margin-bottom:14px;">
               <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <span class="badge ${currentCh.priority==='core'?'badge-core':(currentCh.priority==='optional'?'badge-optional':'badge-skip')}">${currentCh.book} · ${currentCh.chapterNum}</span>
                   <span class="badge badge-source">${currentCh.examBadge}</span>
                 </div>
-                <button class="btn btn-primary btn-sm" id="btnJumpChapterProbs">🎯 刷本章对应题库（${linkedProbs.length} 题）</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="btn btn-sm" id="btnQuizChapterFormulas">🧪 测验本章公式（${chFormulas.length}）</button>
+                  <button class="btn btn-primary btn-sm" id="btnJumpChapterProbs">🎯 刷本章题库（${linkedProbs.length} 题）</button>
+                </div>
               </div>
               <h2 style="font-size:21px;margin-bottom:6px;">${currentCh.title}</h2>
               <div style="font-size:12.5px;color:var(--text-soft);margin-bottom:8px;">对应教材节次：${currentCh.sections}</div>
               <p style="font-size:14px;color:var(--text-muted);">${currentCh.overview}</p>
             </div>
 
-            <div class="tier-tabs">
-              <button class="tier-tab ${kState.tier==='all'?'active-all':''}" data-ktier="all">
-                全部层级 (${currentCh.levels.basic.length + currentCh.levels.standard.length + currentCh.levels.advanced.length})
+            <div class="tier-tabs" style="margin-top:0;">
+              <button class="tier-tab ${kState.mode==='catalog'?'active-all':''}" data-kmode="catalog">
+                📋 教材全知识点与公式清单（§1–§N · ${chFormulas.length}公式）
               </button>
-              <button class="tier-tab ${kState.tier==='basic'?'active-basic':''}" data-ktier="basic">
-                🟢 基础 (${currentCh.levels.basic.length})
-              </button>
-              <button class="tier-tab ${kState.tier==='standard'?'active-standard':''}" data-ktier="standard">
-                🔵 标准 (${currentCh.levels.standard.length})
-              </button>
-              <button class="tier-tab ${kState.tier==='advanced'?'active-advanced':''}" data-ktier="advanced">
-                🟣 进阶 (${currentCh.levels.advanced.length})
+              <button class="tier-tab ${kState.mode==='guides'?'active-standard':''}" data-kmode="guides">
+                🎯 基础 / 标准 / 进阶精讲 + 配套小例题（${currentCh.levels.basic.length + currentCh.levels.standard.length + currentCh.levels.advanced.length}讲）
               </button>
             </div>
 
-            ${tiersToShow.map(tier => {
-              const items = currentCh.levels[tier] || [];
-              const meta = tierMeta[tier];
-              return items.map((kp, idx) => {
-                const kpKey = `${currentCh.id}:${tier}:${idx}`;
-                const mastered = !!state.user.kpDone[kpKey];
-                return `
-                  <article class="kp-card ${meta.cardCls}">
-                    <div class="kp-header">
-                      <div>
-                        <span class="kp-tier-pill ${meta.pillCls}" style="margin-bottom:6px;display:inline-block;">${meta.label}</span>
-                        <h3 class="kp-title">${kp.title}</h3>
+            ${kState.mode === 'catalog' ? catalogHtml : `
+              <div class="tier-tabs">
+                <button class="tier-tab ${kState.tier==='all'?'active-all':''}" data-ktier="all">
+                  全部层级 (${currentCh.levels.basic.length + currentCh.levels.standard.length + currentCh.levels.advanced.length})
+                </button>
+                <button class="tier-tab ${kState.tier==='basic'?'active-basic':''}" data-ktier="basic">
+                  🟢 基础 (${currentCh.levels.basic.length})
+                </button>
+                <button class="tier-tab ${kState.tier==='standard'?'active-standard':''}" data-ktier="standard">
+                  🔵 标准 (${currentCh.levels.standard.length})
+                </button>
+                <button class="tier-tab ${kState.tier==='advanced'?'active-advanced':''}" data-ktier="advanced">
+                  🟣 进阶 (${currentCh.levels.advanced.length})
+                </button>
+              </div>
+
+              ${tiersToShow.map(tier => {
+                const items = currentCh.levels[tier] || [];
+                const meta = tierMeta[tier];
+                return items.map((kp, idx) => {
+                  const kpKey = `${currentCh.id}:${tier}:${idx}`;
+                  const mastered = !!state.user.kpDone[kpKey];
+                  return `
+                    <article class="kp-card ${meta.cardCls}">
+                      <div class="kp-header">
+                        <div>
+                          <span class="kp-tier-pill ${meta.pillCls}" style="margin-bottom:6px;display:inline-block;">${meta.label}</span>
+                          <h3 class="kp-title">${kp.title}</h3>
+                        </div>
+                        <button class="btn btn-sm ${mastered ? 'btn-success' : ''}" data-toggle-kp="${kpKey}">
+                          ${mastered ? '✅ 已掌握' : '☐ 标记掌握'}
+                        </button>
                       </div>
-                      <button class="btn btn-sm ${mastered ? 'btn-success' : ''}" data-toggle-kp="${kpKey}">
-                        ${mastered ? '✅ 已掌握' : '☐ 标记掌握'}
-                      </button>
-                    </div>
-                    <div class="kp-body">${renderRichMarkdown(kp.summary)}</div>
-                    ${kp.examTip ? `<div class="exam-tip"><strong>💡 考场要点：</strong>${renderRichMarkdown(kp.examTip)}</div>` : ''}
-                    <div class="mini-example">
-                      <div class="mini-example-label">
-                        <span>✏️ 配套小例题（深化理解）</span>
-                        <button class="btn btn-sm" data-toggle-ex="${kpKey}">展开分步解答 ▾</button>
+                      <div class="kp-body">${renderRichMarkdown(kp.summary)}</div>
+                      ${kp.examTip ? `<div class="exam-tip"><strong>💡 考场要点：</strong>${renderRichMarkdown(kp.examTip)}</div>` : ''}
+                      <div class="mini-example">
+                        <div class="mini-example-label">
+                          <span>✏️ 配套小例题（深化理解）</span>
+                          <button class="btn btn-sm" data-toggle-ex="${kpKey}">展开分步解答 ▾</button>
+                        </div>
+                        <div class="kp-body" style="margin-bottom:0;">${renderRichMarkdown(kp.example.q)}</div>
+                        <div class="mini-answer" id="ex-ans-${kpKey.replace(/:/g,'-')}" style="display:none;">
+                          <div style="font-size:12px;font-weight:700;color:#10b981;margin-bottom:6px;">【参考分步解答】</div>
+                          ${renderRichMarkdown(kp.example.a)}
+                        </div>
                       </div>
-                      <div class="kp-body" style="margin-bottom:0;">${renderRichMarkdown(kp.example.q)}</div>
-                      <div class="mini-answer" id="ex-ans-${kpKey.replace(/:/g,'-')}" style="display:none;">
-                        <div style="font-size:12px;font-weight:700;color:#10b981;margin-bottom:6px;">【参考分步解答】</div>
-                        ${renderRichMarkdown(kp.example.a)}
-                      </div>
-                    </div>
-                  </article>
-                `;
-              }).join('');
-            }).join('')}
+                    </article>
+                  `;
+                }).join('');
+              }).join('')}
+            `}
           ` : ''}
         </section>
       </div>
@@ -905,23 +1152,27 @@
 
     // Bind knowledge interactions
     body.querySelectorAll('[data-kbook]').forEach(b => {
-      b.addEventListener('click', () => {
-        state.knowledge.bookFilter = b.dataset.kbook;
-        renderKnowledgeView();
-      });
+      b.addEventListener('click', () => { state.knowledge.bookFilter = b.dataset.kbook; renderKnowledgeView(); });
     });
     body.querySelectorAll('[data-select-ch]').forEach(b => {
-      b.addEventListener('click', () => {
-        state.knowledge.chapterId = b.dataset.selectCh;
+      b.addEventListener('click', () => { state.knowledge.chapterId = b.dataset.selectCh; renderKnowledgeView(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    });
+    const mobChSel = document.getElementById('mobileChapterSel');
+    if (mobChSel) {
+      mobChSel.addEventListener('change', (e) => {
+        state.knowledge.chapterId = e.target.value;
         renderKnowledgeView();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
+    }
+    body.querySelectorAll('[data-kmode]').forEach(b => {
+      b.addEventListener('click', () => { state.knowledge.mode = b.dataset.kmode; renderKnowledgeView(); });
+    });
+    body.querySelectorAll('[data-kef]').forEach(b => {
+      b.addEventListener('click', () => { state.knowledge.examFilter = b.dataset.kef; renderKnowledgeView(); });
     });
     body.querySelectorAll('[data-ktier]').forEach(b => {
-      b.addEventListener('click', () => {
-        state.knowledge.tier = b.dataset.ktier;
-        renderKnowledgeView();
-      });
+      b.addEventListener('click', () => { state.knowledge.tier = b.dataset.ktier; renderKnowledgeView(); });
     });
     body.querySelectorAll('[data-toggle-kp]').forEach(b => {
       b.addEventListener('click', () => {
@@ -944,6 +1195,15 @@
         if (isHidden) triggerKatex(ansEl);
       });
     });
+    body.querySelectorAll('[data-set-fm]').forEach(b => {
+      b.addEventListener('click', () => {
+        const fid = b.dataset.setFm;
+        const lv = b.dataset.fmLv;
+        const cur = getFormulaMastery(fid);
+        setFormulaMastery(fid, cur === lv ? '' : lv);
+        renderKnowledgeView();
+      });
+    });
     const jumpBtn = document.getElementById('btnJumpChapterProbs');
     if (jumpBtn && currentCh) {
       jumpBtn.addEventListener('click', () => {
@@ -954,8 +1214,612 @@
         switchView('problems');
       });
     }
+    const quizChBtn = document.getElementById('btnQuizChapterFormulas');
+    if (quizChBtn && currentCh) {
+      quizChBtn.addEventListener('click', () => {
+        state.formulasView.tab = 'quiz';
+        state.quiz.active = false;
+        state.quiz.finished = false;
+        state.quiz.scope = 'chapter';
+        state.quiz.chapterId = currentCh.id;
+        switchView('formulas');
+      });
+    }
 
     triggerKatex(document.getElementById('knowledgeMain'));
+  }
+
+  // ---------------- View 3B: Formulas Compendium & Mastery Quiz ----------------
+  function shuffleArr(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+  }
+
+  function buildQuizPool() {
+    const q = state.quiz;
+    let pool = state.allFormulas.filter(f => f.full && f.full.trim());
+    if (q.scope === 'exam_needed') pool = pool.filter(f => f.examStatus === 'must' || f.examStatus === 'todai');
+    else if (q.scope === 'must') pool = pool.filter(f => f.examStatus === 'must');
+    else if (q.scope === 'weak') pool = pool.filter(f => {
+      const m = getFormulaMastery(f.id);
+      return m === 'forgot' || m === 'fuzzy' || (m === '' && (f.examStatus === 'must' || f.examStatus === 'todai'));
+    });
+    else if (q.scope === 'module') pool = pool.filter(f => f.module === q.moduleId);
+    else if (q.scope === 'chapter') pool = pool.filter(f => f.chapterId === q.chapterId);
+    return pool;
+  }
+
+  function startFormulaQuiz(customIds) {
+    const q = state.quiz;
+    let pool = customIds
+      ? customIds.map(id => state.formulaMap[id]).filter(Boolean)
+      : buildQuizPool();
+    if (!pool.length) {
+      alert('当前所选范围内没有可用公式，请调整测验范围！');
+      return;
+    }
+    const shuffled = shuffleArr(pool);
+    const picked = (q.count > 0 && !customIds) ? shuffled.slice(0, Math.min(q.count, shuffled.length)) : shuffled;
+
+    // Pre-generate 4 options for MCQ modes using same-module formulas as smart distractors
+    q.items = picked.map(f => {
+      let sameMod = state.allFormulas.filter(x => x.id !== f.id && x.module === f.module && x.full !== f.full && x.name !== f.name);
+      if (sameMod.length < 3) sameMod = state.allFormulas.filter(x => x.id !== f.id && x.full !== f.full);
+      const distractors = shuffleArr(sameMod).slice(0, 3);
+      const opts = shuffleArr([f, ...distractors]);
+      return { formula: f, options: opts };
+    });
+    q.active = true;
+    q.finished = false;
+    q.index = 0;
+    q.revealed = false;
+    q.selectedOpt = null;
+    q.results = [];
+    renderFormulasView();
+  }
+
+  function renderFormulasView() {
+    const body = document.getElementById('pageBody');
+    const fv = state.formulasView;
+    const allF = state.allFormulas;
+
+    // Mastery summary stats
+    const examF = allF.filter(f => f.examStatus === 'must' || f.examStatus === 'todai');
+    let masteredAll = 0, fuzzyAll = 0, forgotAll = 0, masteredExam = 0;
+    allF.forEach(f => {
+      const m = getFormulaMastery(f.id);
+      if (m === 'mastered') { masteredAll++; if (f.examStatus === 'must' || f.examStatus === 'todai') masteredExam++; }
+      else if (m === 'fuzzy') fuzzyAll++;
+      else if (m === 'forgot') forgotAll++;
+    });
+    const examPct = examF.length ? Math.round((masteredExam * 100) / examF.length) : 0;
+
+    let tabContentHtml = '';
+
+    if (fv.tab === 'list') {
+      const qStr = (fv.query || '').trim().toLowerCase();
+      const filtered = allF.filter(f => {
+        if (fv.module !== 'ALL' && f.module !== fv.module) return false;
+        if (!matchesExamFilter(f.examStatus, fv.examFilter)) return false;
+        if (fv.masteryFilter !== 'ALL') {
+          const m = getFormulaMastery(f.id);
+          if (fv.masteryFilter === 'untested' && m !== '') return false;
+          if (fv.masteryFilter !== 'untested' && m !== fv.masteryFilter) return false;
+        }
+        if (qStr) {
+          const hay = `${f.eqNum} ${f.name} ${f.secTitle} ${f.itemTitle} ${f.chapterTitle} ${f.hint} ${f.full}`.toLowerCase();
+          if (!hay.includes(qStr)) return false;
+        }
+        return true;
+      });
+      const totalPages = Math.max(1, Math.ceil(filtered.length / fv.pageSize));
+      if (fv.page > totalPages) fv.page = totalPages;
+      const pageItems = filtered.slice((fv.page - 1) * fv.pageSize, fv.page * fv.pageSize);
+
+      tabContentHtml = `
+        <div class="filter-panel">
+          <div class="filter-row filter-row-wrap">
+            <input class="search-input" id="fmSearch" type="text" value="${escapeHtml(fv.query)}" placeholder="搜索公式编号（如 (1.45) / (4.1)）、公式名称（如 Parseval / 留数 / 雅可比）..." />
+            <select class="select-input" id="fmMasterySel">
+              <option value="ALL" ${fv.masteryFilter==='ALL'?'selected':''}>全部掌握状态</option>
+              <option value="untested" ${fv.masteryFilter==='untested'?'selected':''}>⚪ 尚未检测</option>
+              <option value="forgot" ${fv.masteryFilter==='forgot'?'selected':''}>❌ 未掌握</option>
+              <option value="fuzzy" ${fv.masteryFilter==='fuzzy'?'selected':''}>🟡 有点模糊</option>
+              <option value="mastered" ${fv.masteryFilter==='mastered'?'selected':''}>✅ 已熟记</option>
+            </select>
+            <button class="btn btn-sm ${fv.maskAll ? 'btn-warn' : ''}" id="btnToggleMaskAll">
+              ${fv.maskAll ? '👁️ 取消遮罩（显示全部公式）' : '🙈 开启遮罩默背模式'}
+            </button>
+          </div>
+          <div class="filter-row">
+            <span class="filter-label">模块：</span>
+            <button class="chip ${fv.module==='ALL'?'active':''}" data-fm-mod="ALL">全部 (${allF.length})</button>
+            ${window.MATH_SYLLABUS.modules.map(m => `
+              <button class="chip ${fv.module===m.id?'active':''}" data-fm-mod="${m.id}">${m.id} ${m.name}</button>
+            `).join('')}
+          </div>
+          <div class="filter-row">
+            <span class="filter-label">考纲：</span>
+            <button class="chip ${fv.examFilter==='exam_needed'?'active':''}" data-fm-ef="exam_needed">🔥 只看我要考的（${examF.length}）</button>
+            <button class="chip ${fv.examFilter==='must'?'active':''}" data-fm-ef="must">🔴 两校必考</button>
+            <button class="chip ${fv.examFilter==='todai'?'active':''}" data-fm-ef="todai">🟣 东大保险</button>
+            <button class="chip ${fv.examFilter==='optional'?'active':''}" data-fm-ef="optional">🟡 了解选学</button>
+            <button class="chip ${fv.examFilter==='skip'?'active':''}" data-fm-ef="skip">⚪ 可省略</button>
+            <button class="chip ${fv.examFilter==='ALL'?'active':''}" data-fm-ef="ALL">全部 (${allF.length})</button>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;font-size:13px;color:var(--text-soft);">
+          <span>共筛选出 <strong style="color:var(--text);">${filtered.length}</strong> 条公式（第 ${fv.page} / ${totalPages} 页）</span>
+          <button class="btn btn-primary btn-sm" id="btnStartQuizFromFiltered">🚀 用当前筛选的公式开始测验</button>
+        </div>
+
+        <div class="formula-list" id="formulaListContainer">
+          ${pageItems.length === 0 ? `<div class="card empty-state">没有匹配的公式，请调整筛选条件。</div>` : pageItems.map(f => {
+            const m = getFormulaMastery(f.id);
+            const isMasked = fv.maskAll && !fv.revealedIds[f.id];
+            const pdfHref = f.pdf && f.pdfPage ? `../${encodeURIComponent(f.pdf)}#page=${f.pdfPage}` : '';
+            return `
+              <div class="formula-row ${m ? 'm-' + m : ''}">
+                <div class="formula-row-top">
+                  ${f.eqNum ? `<span class="eq-num-badge">${escapeHtml(f.eqNum)}</span>` : '<span class="eq-num-badge">核心</span>'}
+                  ${examStatusBadgeHtml(f.examStatus, f.examNote)}
+                  <span class="badge badge-source">${escapeHtml(f.book)} · ${escapeHtml(f.secCode)} ${escapeHtml(f.itemCode)}</span>
+                  <strong>${escapeHtml(f.name)}</strong>
+                  ${pdfHref ? `<a href="${pdfHref}" target="_blank" rel="noopener" style="font-size:11.5px;color:var(--primary);text-decoration:none;">P.${f.pdfPage}</a>` : ''}
+                  <div class="mastery-btns">
+                    <button class="m-btn ${m==='mastered'?'active-mastered':''}" data-set-fm="${f.id}" data-fm-lv="mastered">✅ 熟记</button>
+                    <button class="m-btn ${m==='fuzzy'?'active-fuzzy':''}" data-set-fm="${f.id}" data-fm-lv="fuzzy">🟡 模糊</button>
+                    <button class="m-btn ${m==='forgot'?'active-forgot':''}" data-set-fm="${f.id}" data-fm-lv="forgot">❌ 未掌</button>
+                  </div>
+                </div>
+                ${isMasked ? `
+                  <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:6px 4px;">
+                    ${f.lhs ? `<span>$${escapeHtml(f.lhs)}$</span>` : ''}
+                    <span class="formula-veil" data-reveal-fid="${f.id}">🙈 点击揭示右侧公式</span>
+                  </div>
+                ` : `
+                  <div class="formula-math-display">$$${escapeHtml(f.full)}$$</div>
+                  ${f.hint ? `<div class="formula-hint">💡 ${renderRichMarkdown(f.hint)}</div>` : ''}
+                `}
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        ${totalPages > 1 ? `
+          <div class="pagination">
+            <button class="btn btn-sm" id="btnFmPrev" ${fv.page<=1?'disabled':''}>← 上一页</button>
+            <span style="font-size:13px;color:var(--text-muted);padding:0 10px;">第 ${fv.page} / ${totalPages} 页</span>
+            <button class="btn btn-sm" id="btnFmNext" ${fv.page>=totalPages?'disabled':''}>下一页 →</button>
+          </div>
+        ` : ''}
+      `;
+    } else {
+      // Quiz Tab
+      tabContentHtml = renderFormulaQuizHtml();
+    }
+
+    body.innerHTML = `
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">必考公式掌握率（两校+东大保险）</div>
+          <div class="stat-value" style="color:var(--primary)">${examPct}%</div>
+          <div class="stat-note">已熟记 ${masteredExam} / ${examF.length} 条必考公式</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">✅ 已熟记公式</div>
+          <div class="stat-value" style="color:#10b981">${masteredAll}</div>
+          <div class="stat-note">全书共收录 ${allF.length} 条公式</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">🟡 有点模糊（待强化）</div>
+          <div class="stat-value" style="color:#f59e0b">${fuzzyAll}</div>
+          <div class="stat-note">可在测验中选「专攻薄弱项」集中攻克</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">❌ 尚未掌握</div>
+          <div class="stat-value" style="color:#e11d48">${forgotAll}</div>
+          <div class="stat-note">数据自动绑定账号云同步</div>
+        </div>
+      </div>
+
+      <div class="tier-tabs" style="margin-top:0;">
+        <button class="tier-tab ${fv.tab==='list'?'active-all':''}" data-ftab="list">📑 全书公式总表（${allF.length} 条）</button>
+        <button class="tier-tab ${fv.tab==='quiz'?'active-advanced':''}" data-ftab="quiz">🎯 公式掌握度检测小练习</button>
+      </div>
+
+      <div id="formulasTabBody">${tabContentHtml}</div>
+    `;
+
+    // Bind top tabs
+    body.querySelectorAll('[data-ftab]').forEach(b => {
+      b.addEventListener('click', () => { state.formulasView.tab = b.dataset.ftab; renderFormulasView(); });
+    });
+
+    if (fv.tab === 'list') {
+      const sEl = document.getElementById('fmSearch');
+      let tmr = null;
+      sEl.addEventListener('input', () => {
+        clearTimeout(tmr);
+        tmr = setTimeout(() => { state.formulasView.query = sEl.value; state.formulasView.page = 1; renderFormulasView(); }, 220);
+      });
+      document.getElementById('fmMasterySel').addEventListener('change', (e) => {
+        state.formulasView.masteryFilter = e.target.value; state.formulasView.page = 1; renderFormulasView();
+      });
+      document.getElementById('btnToggleMaskAll').addEventListener('click', () => {
+        state.formulasView.maskAll = !state.formulasView.maskAll;
+        state.formulasView.revealedIds = {};
+        renderFormulasView();
+      });
+      body.querySelectorAll('[data-fm-mod]').forEach(b => {
+        b.addEventListener('click', () => { state.formulasView.module = b.dataset.fmMod; state.formulasView.page = 1; renderFormulasView(); });
+      });
+      body.querySelectorAll('[data-fm-ef]').forEach(b => {
+        b.addEventListener('click', () => { state.formulasView.examFilter = b.dataset.fmEf; state.formulasView.page = 1; renderFormulasView(); });
+      });
+      body.querySelectorAll('[data-reveal-fid]').forEach(el => {
+        el.addEventListener('click', () => { state.formulasView.revealedIds[el.dataset.revealFid] = true; renderFormulasView(); });
+      });
+      body.querySelectorAll('[data-set-fm]').forEach(b => {
+        b.addEventListener('click', () => {
+          const fid = b.dataset.setFm;
+          const lv = b.dataset.fmLv;
+          const cur = getFormulaMastery(fid);
+          setFormulaMastery(fid, cur === lv ? '' : lv);
+          renderFormulasView();
+        });
+      });
+      const btnPrev = document.getElementById('btnFmPrev');
+      const btnNext = document.getElementById('btnFmNext');
+      if (btnPrev) btnPrev.addEventListener('click', () => { if (fv.page > 1) { fv.page--; renderFormulasView(); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
+      if (btnNext) btnNext.addEventListener('click', () => { fv.page++; renderFormulasView(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+      const btnStartFiltered = document.getElementById('btnStartQuizFromFiltered');
+      if (btnStartFiltered) {
+        btnStartFiltered.addEventListener('click', () => {
+          const qStr2 = (fv.query || '').trim().toLowerCase();
+          const ids = allF.filter(f => {
+            if (fv.module !== 'ALL' && f.module !== fv.module) return false;
+            if (!matchesExamFilter(f.examStatus, fv.examFilter)) return false;
+            if (fv.masteryFilter !== 'ALL') {
+              const m = getFormulaMastery(f.id);
+              if (fv.masteryFilter === 'untested' && m !== '') return false;
+              if (fv.masteryFilter !== 'untested' && m !== fv.masteryFilter) return false;
+            }
+            if (qStr2) {
+              const hay = `${f.eqNum} ${f.name} ${f.secTitle} ${f.itemTitle} ${f.chapterTitle} ${f.hint} ${f.full}`.toLowerCase();
+              if (!hay.includes(qStr2)) return false;
+            }
+            return true;
+          }).map(f => f.id);
+          state.formulasView.tab = 'quiz';
+          startFormulaQuiz(ids.slice(0, 25));
+        });
+      }
+    } else {
+      bindFormulaQuizEvents(body);
+    }
+
+    triggerKatex(document.getElementById('formulasTabBody'));
+  }
+
+  function renderFormulaQuizHtml() {
+    const q = state.quiz;
+
+    // 1. Finished summary screen
+    if (q.finished) {
+      const total = q.results.length;
+      const okCnt = q.results.filter(r => r.level === 'mastered').length;
+      const fuzzyCnt = q.results.filter(r => r.level === 'fuzzy').length;
+      const badCnt = q.results.filter(r => r.level === 'forgot').length;
+      const acc = total ? Math.round((okCnt * 100) / total) : 0;
+      const weakIds = q.results.filter(r => r.level !== 'mastered').map(r => r.id);
+
+      return `
+        <div class="quiz-card">
+          <div style="text-align:center;margin-bottom:20px;">
+            <span class="badge badge-core" style="margin-bottom:8px;">🎉 本轮公式掌握度检测完成</span>
+            <h2 style="font-size:28px;margin-bottom:6px;">熟记率 ${acc}%</h2>
+            <p style="color:var(--text-muted);font-size:14px;">共检测 ${total} 条公式：✅ 熟记 ${okCnt} ｜ 🟡 模糊 ${fuzzyCnt} ｜ ❌ 未掌握 ${badCnt}（结果已自动记录并同步）</p>
+          </div>
+          <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:20px;">
+            ${weakIds.length ? `<button class="btn btn-warn" id="btnRetryWeak">🔁 只重测本轮薄弱公式（${weakIds.length} 条）</button>` : ''}
+            <button class="btn btn-primary" id="btnRestartNewQuiz">🚀 再来一轮新测验</button>
+            <button class="btn" id="btnBackToQuizSetup">⚙️ 调整测验范围与题型</button>
+          </div>
+          ${weakIds.length ? `
+            <h3 style="font-size:15px;margin-bottom:10px;">📌 本轮需强化的公式清单</h3>
+            <div class="formula-list">
+              ${weakIds.map(id => {
+                const f = state.formulaMap[id];
+                if (!f) return '';
+                return `
+                  <div class="formula-row m-forgot">
+                    <div class="formula-row-top">
+                      ${f.eqNum ? `<span class="eq-num-badge">${escapeHtml(f.eqNum)}</span>` : ''}
+                      <strong>${escapeHtml(f.name)}</strong>
+                      <span class="badge badge-source">${escapeHtml(f.chapterTitle)} · ${escapeHtml(f.secCode)}</span>
+                    </div>
+                    <div class="formula-math-display">$$${escapeHtml(f.full)}$$</div>
+                    ${f.hint ? `<div class="formula-hint">💡 ${renderRichMarkdown(f.hint)}</div>` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="auth-alert auth-alert-ok" style="text-align:center;">太棒了！本轮所有公式全部秒答熟记，考场稳拿分！</div>`}
+        </div>
+      `;
+    }
+
+    // 2. Setup screen
+    if (!q.active) {
+      const previewPool = buildQuizPool();
+      return `
+        <div class="quiz-card">
+          <h2 style="font-size:19px;margin-bottom:6px;">🎯 配置公式掌握度检测小练习</h2>
+          <p style="font-size:13.5px;color:var(--text-muted);margin-bottom:18px;">检测结果会自动更新每条公式的掌握度（✅ 熟记 / 🟡 模糊 / ❌ 未掌握），并同步至你的云端账号。</p>
+
+          <div class="auth-form">
+            <div class="form-group">
+              <span class="form-label">1. 选择检测模式</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="chip ${q.mode==='flashcard'?'active':''}" data-qmode="flashcard">🃏 遮罩默写闪卡自测（最有效）</button>
+                <button class="chip ${q.mode==='mcq_formula'?'active':''}" data-qmode="mcq_formula">🧩 看名称选公式（四选一）</button>
+                <button class="chip ${q.mode==='mcq_name'?'active':''}" data-qmode="mcq_name">🔍 看公式选定理名称（反向辨识）</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <span class="form-label">2. 选择考察范围（当前匹配 <strong>${previewPool.length}</strong> 条公式）</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="chip ${q.scope==='exam_needed'?'active':''}" data-qscope="exam_needed">🔥 只测我要考的（必考+东大保险）</button>
+                <button class="chip ${q.scope==='must'?'active':''}" data-qscope="must">🔴 只测两校核心必考</button>
+                <button class="chip ${q.scope==='weak'?'active':''}" data-qscope="weak">⚠️ 专攻模糊 / 未掌握 / 未测必考</button>
+                <button class="chip ${q.scope==='module'?'active':''}" data-qscope="module">📘 按模块测</button>
+                <button class="chip ${q.scope==='chapter'?'active':''}" data-qscope="chapter">📑 按指定章节测</button>
+                <button class="chip ${q.scope==='all'?'active':''}" data-qscope="all">📚 全书所有公式</button>
+              </div>
+            </div>
+
+            ${q.scope === 'module' ? `
+              <div class="form-group">
+                <span class="form-label">选择模块</span>
+                <select class="select-input" id="quizModSel">
+                  ${window.MATH_SYLLABUS.modules.map(m => `<option value="${m.id}" ${q.moduleId===m.id?'selected':''}>${m.id} ${m.name} (${m.book})</option>`).join('')}
+                </select>
+              </div>
+            ` : ''}
+
+            ${q.scope === 'chapter' ? `
+              <div class="form-group">
+                <span class="form-label">选择具体章节</span>
+                <select class="select-input" id="quizChSel">
+                  ${state.allChapters.map(ch => `<option value="${ch.id}" ${q.chapterId===ch.id?'selected':''}>${ch.book} · ${ch.chapterNum} ${ch.title.split('（')[0]}</option>`).join('')}
+                </select>
+              </div>
+            ` : ''}
+
+            <div class="form-group">
+              <span class="form-label">3. 本轮题量</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                ${[10, 15, 25, 0].map(n => `
+                  <button class="chip ${q.count===n?'active':''}" data-qcount="${n}">${n === 0 ? '全部 (' + previewPool.length + '题)' : n + ' 题'}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <button class="btn btn-primary" id="btnStartQuiz" style="margin-top:8px;padding:12px;" ${previewPool.length === 0 ? 'disabled' : ''}>
+              🚀 开始公式掌握度检测（${q.count === 0 ? previewPool.length : Math.min(q.count, previewPool.length)} 题）
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // 3. Active question runner
+    const item = q.items[q.index];
+    const f = item.formula;
+    const pct = Math.round(((q.index + 1) * 100) / q.items.length);
+
+    let bodyPart = '';
+    if (q.mode === 'flashcard') {
+      bodyPart = `
+        <div class="quiz-prompt-box">
+          <div style="font-size:13px;color:var(--text-soft);margin-bottom:6px;">请在心中或草稿纸默写完整公式：</div>
+          <h3 style="font-size:19px;margin-bottom:10px;">${escapeHtml(f.name)}</h3>
+          ${f.lhs ? `<div style="font-size:18px;margin-top:8px;">$$${escapeHtml(f.lhs)} \\; \\text{？}$$</div>` : ''}
+        </div>
+        ${!q.revealed ? `
+          <button class="btn btn-primary" id="btnQuizReveal" style="width:100%;padding:12px;">👁️ 揭示标准公式与解析</button>
+        ` : `
+          <div class="math-box" style="text-align:center;">
+            <div style="font-size:12px;font-weight:700;color:#10b981;margin-bottom:6px;">标准公式 ${escapeHtml(f.eqNum || '')}</div>
+            <div style="font-size:18px;">$$${escapeHtml(f.full)}$$</div>
+            ${f.hint ? `<div class="formula-hint" style="margin-top:10px;text-align:left;">💡 ${renderRichMarkdown(f.hint)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button class="btn btn-success" data-grade="mastered" style="flex:1;padding:11px;">✅ 秒答熟记</button>
+            <button class="btn btn-warn" data-grade="fuzzy" style="flex:1;padding:11px;">🟡 有点模糊</button>
+            <button class="btn" data-grade="forgot" style="flex:1;padding:11px;border-color:#e11d48;color:#e11d48;">❌ 没记住</button>
+          </div>
+        `}
+      `;
+    } else if (q.mode === 'mcq_formula') {
+      const answered = q.selectedOpt !== null;
+      bodyPart = `
+        <div class="quiz-prompt-box">
+          <div style="font-size:13px;color:var(--text-soft);margin-bottom:6px;">请选出与下列名称对应的正确公式：</div>
+          <h3 style="font-size:19px;">${escapeHtml(f.name)}</h3>
+        </div>
+        <div class="quiz-options">
+          ${item.options.map((opt, idx) => {
+            const letter = ['A', 'B', 'C', 'D'][idx];
+            let cls = '';
+            if (answered) {
+              if (opt.id === f.id) cls = 'opt-correct';
+              else if (idx === q.selectedOpt) cls = 'opt-wrong';
+            }
+            return `
+              <button class="quiz-opt ${cls}" data-pick-opt="${idx}" ${answered ? 'disabled' : ''}>
+                <span class="quiz-opt-letter">${letter}</span>
+                <div style="overflow-x:auto;flex:1;">$$${escapeHtml(opt.full)}$$</div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        ${answered ? `
+          <div class="auth-alert ${item.options[q.selectedOpt].id === f.id ? 'auth-alert-ok' : 'auth-alert-error'}" style="margin-top:14px;">
+            ${item.options[q.selectedOpt].id === f.id ? '✅ 回答正确！已标记为熟记。' : '❌ 答错了，已自动标记为未掌握以便强化。'}
+            ${f.hint ? `<div style="margin-top:6px;">💡 ${renderRichMarkdown(f.hint)}</div>` : ''}
+          </div>
+          <button class="btn btn-primary" id="btnQuizNext" style="width:100%;margin-top:12px;padding:11px;">
+            ${q.index + 1 < q.items.length ? '下一题 →' : '查看本轮检测报告 →'}
+          </button>
+        ` : ''}
+      `;
+    } else {
+      // mcq_name
+      const answered = q.selectedOpt !== null;
+      bodyPart = `
+        <div class="quiz-prompt-box">
+          <div style="font-size:13px;color:var(--text-soft);margin-bottom:8px;">请辨识下方公式对应的定理 / 概念名称：</div>
+          <div style="font-size:18px;">$$${escapeHtml(f.full)}$$</div>
+        </div>
+        <div class="quiz-options">
+          ${item.options.map((opt, idx) => {
+            const letter = ['A', 'B', 'C', 'D'][idx];
+            let cls = '';
+            if (answered) {
+              if (opt.id === f.id) cls = 'opt-correct';
+              else if (idx === q.selectedOpt) cls = 'opt-wrong';
+            }
+            return `
+              <button class="quiz-opt ${cls}" data-pick-opt="${idx}" ${answered ? 'disabled' : ''}>
+                <span class="quiz-opt-letter">${letter}</span>
+                <div>
+                  <div style="font-weight:700;font-size:14px;">${escapeHtml(opt.name)}</div>
+                  <div style="font-size:11.5px;color:var(--text-soft);">${escapeHtml(opt.secCode)} ${escapeHtml(opt.itemTitle)}</div>
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        ${answered ? `
+          <div class="auth-alert ${item.options[q.selectedOpt].id === f.id ? 'auth-alert-ok' : 'auth-alert-error'}" style="margin-top:14px;">
+            ${item.options[q.selectedOpt].id === f.id ? '✅ 辨识正确！已标记为熟记。' : `❌ 答错了，正确答案是：${escapeHtml(f.name)}`}
+            ${f.hint ? `<div style="margin-top:6px;">💡 ${renderRichMarkdown(f.hint)}</div>` : ''}
+          </div>
+          <button class="btn btn-primary" id="btnQuizNext" style="width:100%;margin-top:12px;padding:11px;">
+            ${q.index + 1 < q.items.length ? '下一题 →' : '查看本轮检测报告 →'}
+          </button>
+        ` : ''}
+      `;
+    }
+
+    return `
+      <div class="quiz-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="badge badge-core">第 ${q.index + 1} / ${q.items.length} 题</span>
+            ${f.eqNum ? `<span class="eq-num-badge">${escapeHtml(f.eqNum)}</span>` : ''}
+            ${examStatusBadgeHtml(f.examStatus, f.examNote)}
+            <span class="badge badge-source">${escapeHtml(f.book)} · ${escapeHtml(f.chapterTitle)} · ${escapeHtml(f.secCode)}</span>
+          </div>
+          <button class="btn btn-sm btn-ghost" id="btnExitQuiz">✕ 结束测验</button>
+        </div>
+        <div class="diff-bar-track" style="height:6px;margin-bottom:14px;">
+          <div class="diff-bar-fill" style="width:${pct}%;background:var(--primary)"></div>
+        </div>
+        ${bodyPart}
+      </div>
+    `;
+  }
+
+  function bindFormulaQuizEvents(body) {
+    const q = state.quiz;
+    body.querySelectorAll('[data-qmode]').forEach(b => {
+      b.addEventListener('click', () => { q.mode = b.dataset.qmode; renderFormulasView(); });
+    });
+    body.querySelectorAll('[data-qscope]').forEach(b => {
+      b.addEventListener('click', () => { q.scope = b.dataset.qscope; renderFormulasView(); });
+    });
+    body.querySelectorAll('[data-qcount]').forEach(b => {
+      b.addEventListener('click', () => { q.count = Number(b.dataset.qcount); renderFormulasView(); });
+    });
+    const modSel = document.getElementById('quizModSel');
+    if (modSel) modSel.addEventListener('change', (e) => { q.moduleId = e.target.value; renderFormulasView(); });
+    const chSel = document.getElementById('quizChSel');
+    if (chSel) chSel.addEventListener('change', (e) => { q.chapterId = e.target.value; renderFormulasView(); });
+
+    const btnStart = document.getElementById('btnStartQuiz');
+    if (btnStart) btnStart.addEventListener('click', () => startFormulaQuiz());
+
+    const btnExit = document.getElementById('btnExitQuiz');
+    if (btnExit) btnExit.addEventListener('click', () => { q.active = false; q.finished = false; renderFormulasView(); });
+
+    const btnRev = document.getElementById('btnQuizReveal');
+    if (btnRev) btnRev.addEventListener('click', () => { q.revealed = true; renderFormulasView(); });
+
+    body.querySelectorAll('[data-grade]').forEach(b => {
+      b.addEventListener('click', () => {
+        const f = q.items[q.index].formula;
+        const lv = b.dataset.grade;
+        setFormulaMastery(f.id, lv);
+        q.results.push({ id: f.id, level: lv });
+        if (q.index + 1 < q.items.length) {
+          q.index++;
+          q.revealed = false;
+        } else {
+          q.active = false;
+          q.finished = true;
+        }
+        renderFormulasView();
+      });
+    });
+
+    body.querySelectorAll('[data-pick-opt]').forEach(b => {
+      b.addEventListener('click', () => {
+        if (q.selectedOpt !== null) return;
+        const idx = Number(b.dataset.pickOpt);
+        q.selectedOpt = idx;
+        const item = q.items[q.index];
+        const isRight = item.options[idx].id === item.formula.id;
+        const lv = isRight ? 'mastered' : 'forgot';
+        setFormulaMastery(item.formula.id, lv);
+        q.results.push({ id: item.formula.id, level: lv });
+        renderFormulasView();
+      });
+    });
+
+    const btnNext = document.getElementById('btnQuizNext');
+    if (btnNext) {
+      btnNext.addEventListener('click', () => {
+        if (q.index + 1 < q.items.length) {
+          q.index++;
+          q.selectedOpt = null;
+        } else {
+          q.active = false;
+          q.finished = true;
+        }
+        renderFormulasView();
+      });
+    }
+
+    const btnRetryWeak = document.getElementById('btnRetryWeak');
+    if (btnRetryWeak) {
+      btnRetryWeak.addEventListener('click', () => {
+        const weakIds = q.results.filter(r => r.level !== 'mastered').map(r => r.id);
+        startFormulaQuiz(weakIds);
+      });
+    }
+    const btnRestart = document.getElementById('btnRestartNewQuiz');
+    if (btnRestart) btnRestart.addEventListener('click', () => startFormulaQuiz());
+    const btnBack = document.getElementById('btnBackToQuizSetup');
+    if (btnBack) btnBack.addEventListener('click', () => { q.active = false; q.finished = false; renderFormulasView(); });
   }
 
   // ---------------- View 4: Review & Bookmarks ----------------
@@ -1295,10 +2159,10 @@
   }
 
   function openAuthModal() {
-    const sb = window.MathSupabase;
     state.authFeedback = null;
-    if (sb && !sb.isConfigured()) state.authTab = 'config';
-    else if (state.authTab === 'config' && sb && sb.isConfigured()) state.authTab = 'login';
+    if (state.authTab !== 'login' && state.authTab !== 'signup') {
+      state.authTab = 'login';
+    }
     renderAuthModal();
     document.getElementById('authModal').classList.add('open');
   }
@@ -1312,7 +2176,6 @@
     const sb = window.MathSupabase;
     const body = document.getElementById('authModalBody');
     const user = sb ? sb.getUser() : null;
-    const cfg = sb ? sb.getConfig() : { url: '', anonKey: '' };
     const configured = sb ? sb.isConfigured() : false;
 
     const feedbackHtml = state.authFeedback
@@ -1339,10 +2202,6 @@
             <button class="btn btn-primary" id="btnAuthSyncNow" style="flex:1;">🔄 立即双向同步</button>
             <button class="btn" id="btnAuthSignOut" style="flex:1;">🚪 退出登录</button>
           </div>
-          <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:6px;font-size:12px;color:var(--text-soft);">
-            当前 Supabase 项目：<code>${escapeHtml(cfg.url)}</code>
-            <button class="btn btn-sm btn-ghost" id="btnEditCfgSignedIn" style="margin-left:6px;">修改配置</button>
-          </div>
         </div>
       `;
       document.getElementById('btnAuthSyncNow').addEventListener('click', async () => {
@@ -1366,11 +2225,6 @@
           renderAuthModal();
         }
       });
-      document.getElementById('btnEditCfgSignedIn').addEventListener('click', async () => {
-        await sb.signOut();
-        state.authTab = 'config';
-        renderAuthModal();
-      });
       return;
     }
 
@@ -1378,12 +2232,11 @@
       <div class="auth-tabs">
         <button class="chip ${state.authTab==='login'?'active':''}" data-atab="login">账号登录</button>
         <button class="chip ${state.authTab==='signup'?'active':''}" data-atab="signup">注册新账号</button>
-        <button class="chip ${state.authTab==='config'?'active':''}" data-atab="config">⚙️ Supabase 配置 ${configured ? '✓' : '(!)'}</button>
       </div>
       ${feedbackHtml}
-      ${!configured && state.authTab !== 'config' ? `
+      ${!configured ? `
         <div class="auth-alert auth-alert-info" style="margin-bottom:14px;">
-          尚未填写 Supabase Project URL 和 Anon Key。请先切换到 <strong>「⚙️ Supabase 配置」</strong> 粘贴连接信息（或直接编辑 <code>js/supabase-config.js</code>）。
+          云端同步服务未连接，请确认 <code>js/supabase-config.js</code> 中的配置正确且网络畅通。
         </div>
       ` : ''}
 
@@ -1399,7 +2252,7 @@
           </div>
           <button class="btn btn-primary" type="submit" ${!configured ? 'disabled' : ''}>🔐 登录并同步个人进度</button>
         </form>
-      ` : state.authTab === 'signup' ? `
+      ` : `
         <form class="auth-form" id="formSignup">
           <div class="form-group">
             <label class="form-label">昵称（可选）</label>
@@ -1414,25 +2267,6 @@
             <input class="form-input" id="signupPassword" type="password" required minlength="6" placeholder="至少 6 位字符" />
           </div>
           <button class="btn btn-primary" type="submit" ${!configured ? 'disabled' : ''}>✨ 注册账号</button>
-        </form>
-      ` : `
-        <form class="auth-form" id="formSbConfig">
-          <div class="auth-alert auth-alert-info">
-            1. 在 Supabase SQL Editor 中执行 <code>supabase/schema.sql</code> 创建带 <code>user_id</code> 和 RLS 隔离的 5 张表。<br/>
-            2. 在 Supabase <strong>Project Settings → API</strong> 复制 URL 与 <code>anon / public</code> Key 填到下方。
-          </div>
-          <div class="form-group">
-            <label class="form-label">Supabase Project URL</label>
-            <input class="form-input" id="cfgUrl" type="url" required value="${escapeHtml(cfg.url)}" placeholder="https://xxxxxxxxxxxx.supabase.co" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Supabase Anon (Public) Key</label>
-            <input class="form-input" id="cfgAnonKey" type="text" required value="${escapeHtml(cfg.anonKey)}" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." />
-          </div>
-          <div style="display:flex;gap:8px;">
-            <button class="btn btn-primary" type="submit" style="flex:1;">💾 保存连接配置</button>
-            <button class="btn" type="button" id="btnClearCfg">清除本地配置</button>
-          </div>
         </form>
       `}
     `;
@@ -1478,7 +2312,7 @@
           if (data && data.session) {
             state.authFeedback = { type: 'ok', text: '注册并登录成功！已为你开启云端 RLS 权限隔离同步。' };
           } else {
-            state.authFeedback = { type: 'ok', text: '注册请求已提交！请前往邮箱查收验证邮件后再登录（或在 Supabase 后台关闭 Confirm email）。' };
+            state.authFeedback = { type: 'ok', text: '注册请求已提交！请前往邮箱查收验证邮件后再登录。' };
             state.authTab = 'login';
           }
           renderAuthModal();
@@ -1488,39 +2322,32 @@
         }
       });
     }
+  }
 
-    const formCfg = document.getElementById('formSbConfig');
-    if (formCfg) {
-      formCfg.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const url = document.getElementById('cfgUrl').value.trim();
-        const key = document.getElementById('cfgAnonKey').value.trim();
-        const ok = sb.saveConfig(url, key);
-        if (ok) {
-          state.authTab = 'login';
-          state.authFeedback = { type: 'ok', text: 'Supabase 配置已保存！现在可以登录或注册你的账号。' };
-          updateAccountBox('signed_out', '已连接 Supabase，请登录');
-        } else {
-          state.authFeedback = { type: 'error', text: '配置保存失败：请确认网络可加载 Supabase SDK 且 URL 格式正确。' };
-        }
-        renderAuthModal();
-      });
-      document.getElementById('btnClearCfg').addEventListener('click', () => {
-        sb.clearSavedConfig();
-        state.authFeedback = { type: 'info', text: '已清除浏览器中保存的 Supabase 配置。' };
-        updateAccountBox('unconfigured', '未配置 Supabase（本地模式）');
-        renderAuthModal();
-      });
-    }
+  function openMobileSidebar() {
+    document.getElementById('sidebar').classList.add('open');
+    const bd = document.getElementById('sidebarBackdrop');
+    if (bd) bd.classList.add('open');
   }
 
   function closeMobileSidebar() {
     document.getElementById('sidebar').classList.remove('open');
+    const bd = document.getElementById('sidebarBackdrop');
+    if (bd) bd.classList.remove('open');
+  }
+
+  function toggleTheme() {
+    state.user.theme = state.user.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', state.user.theme);
+    saveUserData();
+    if (window.MathSupabase && window.MathSupabase.isSignedIn()) {
+      window.MathSupabase.syncProfile(state.user.theme);
+    }
   }
 
   // ---------------- Wire Global Events ----------------
   function bindGlobalEvents() {
-    document.querySelectorAll('.nav-item[data-view]').forEach(btn => {
+    document.querySelectorAll('.nav-item[data-view], .mobile-tab[data-view]').forEach(btn => {
       btn.addEventListener('click', () => {
         switchView(btn.dataset.view);
         closeMobileSidebar();
@@ -1528,8 +2355,13 @@
     });
 
     document.getElementById('btnMobileMenu').addEventListener('click', () => {
-      document.getElementById('sidebar').classList.toggle('open');
+      if (document.getElementById('sidebar').classList.contains('open')) closeMobileSidebar();
+      else openMobileSidebar();
     });
+    const btnCloseSb = document.getElementById('btnCloseSidebar');
+    if (btnCloseSb) btnCloseSb.addEventListener('click', closeMobileSidebar);
+    const sbBackdrop = document.getElementById('sidebarBackdrop');
+    if (sbBackdrop) sbBackdrop.addEventListener('click', closeMobileSidebar);
 
     document.getElementById('btnCloseModal').addEventListener('click', closeProblemModal);
     document.getElementById('problemModal').addEventListener('click', (e) => {
@@ -1558,14 +2390,9 @@
       openProblemModal(pick.id);
     });
 
-    document.getElementById('btnToggleTheme').addEventListener('click', () => {
-      state.user.theme = state.user.theme === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', state.user.theme);
-      saveUserData();
-      if (window.MathSupabase && window.MathSupabase.isSignedIn()) {
-        window.MathSupabase.syncProfile(state.user.theme);
-      }
-    });
+    document.getElementById('btnToggleTheme').addEventListener('click', toggleTheme);
+    const btnTopTheme = document.getElementById('btnTopTheme');
+    if (btnTopTheme) btnTopTheme.addEventListener('click', toggleTheme);
 
     document.getElementById('btnExportData').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(state.user, null, 2)], { type: 'application/json' });
