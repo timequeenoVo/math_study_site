@@ -1036,14 +1036,16 @@
                                 <div class="formula-row-top">
                                   ${f.eqNum ? `<span class="eq-num-badge">${escapeHtml(f.eqNum)}</span>` : '<span class="eq-num-badge">要点</span>'}
                                   <strong>${escapeHtml(f.name || '')}</strong>
+                                </div>
+                                <div class="formula-math-display">$$${escapeHtml(f.full || '')}$$</div>
+                                <div class="formula-row-foot">
+                                  ${f.hint ? `<div class="formula-hint">注：${renderRichMarkdown(f.hint)}</div>` : '<span></span>'}
                                   <div class="mastery-btns">
                                     <button class="m-btn ${m==='mastered'?'active-mastered':''}" data-set-fm="${fid}" data-fm-lv="mastered" title="标记为已熟记">熟记</button>
                                     <button class="m-btn ${m==='fuzzy'?'active-fuzzy':''}" data-set-fm="${fid}" data-fm-lv="fuzzy" title="标记为模糊待强化">模糊</button>
                                     <button class="m-btn ${m==='forgot'?'active-forgot':''}" data-set-fm="${fid}" data-fm-lv="forgot" title="标记为未掌握">未掌</button>
                                   </div>
                                 </div>
-                                <div class="formula-math-display">$$${escapeHtml(f.full || '')}$$</div>
-                                ${f.hint ? `<div class="formula-hint">注：${renderRichMarkdown(f.hint)}</div>` : ''}
                               </div>
                             `;
                           }).join('')}
@@ -1477,11 +1479,6 @@
                   <span class="badge badge-source">${escapeHtml(f.book)} · ${escapeHtml(f.secCode)} ${escapeHtml(f.itemCode)}</span>
                   <strong>${escapeHtml(f.name)}</strong>
                   ${pdfHref ? `<a href="${pdfHref}" target="_blank" rel="noopener" style="font-family:var(--font-mono);font-size:11px;color:var(--primary);text-decoration:none;">P.${f.pdfPage}</a>` : ''}
-                  <div class="mastery-btns">
-                    <button class="m-btn ${m==='mastered'?'active-mastered':''}" data-set-fm="${f.id}" data-fm-lv="mastered">熟记</button>
-                    <button class="m-btn ${m==='fuzzy'?'active-fuzzy':''}" data-set-fm="${f.id}" data-fm-lv="fuzzy">模糊</button>
-                    <button class="m-btn ${m==='forgot'?'active-forgot':''}" data-set-fm="${f.id}" data-fm-lv="forgot">未掌</button>
-                  </div>
                 </div>
                 ${isMasked ? `
                   <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:6px 4px;">
@@ -1490,8 +1487,15 @@
                   </div>
                 ` : `
                   <div class="formula-math-display">$$${escapeHtml(f.full)}$$</div>
-                  ${f.hint ? `<div class="formula-hint">注：${renderRichMarkdown(f.hint)}</div>` : ''}
                 `}
+                <div class="formula-row-foot">
+                  ${(!isMasked && f.hint) ? `<div class="formula-hint">注：${renderRichMarkdown(f.hint)}</div>` : '<span></span>'}
+                  <div class="mastery-btns">
+                    <button class="m-btn ${m==='mastered'?'active-mastered':''}" data-set-fm="${f.id}" data-fm-lv="mastered">熟记</button>
+                    <button class="m-btn ${m==='fuzzy'?'active-fuzzy':''}" data-set-fm="${f.id}" data-fm-lv="fuzzy">模糊</button>
+                    <button class="m-btn ${m==='forgot'?'active-forgot':''}" data-set-fm="${f.id}" data-fm-lv="forgot">未掌</button>
+                  </div>
+                </div>
               </div>
             `;
           }).join('')}
