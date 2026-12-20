@@ -14,7 +14,7 @@
       bookmarks: {},
       notes: {},
       kpDone: {},
-      roadmap: {}
+      practice: {}, roadmap: {}
     };
   }
 
@@ -110,7 +110,7 @@
     reviewTab: 'review', // review | bookmarked | done
     // Modal state
     currentProblemId: null,
-    modalLang: 'both', // both | zh | jp
+    modalLang: 'jp', // both | zh | jp
     modalShowAns: false,
     // Timer
     timerSec: 0,
@@ -123,6 +123,8 @@
     activeUserId: null,
     user: createEmptyUserState('light')
   };
+
+  const practice = window.createPractice(state, openProblemModal, saveUserData, syncProblemToCloud, refreshActiveViewQuiet, escapeHtml);
 
   // ---------------- Persistence (Isolated per user_id + Cloud Sync) ----------------
   function loadUserData(userId) {
@@ -158,7 +160,8 @@
 
   function hasAnyProgress(u) {
     if (!u) return false;
-    return Object.keys(u.status || {}).some(k => u.status[k]) ||
+    return Object.keys(u.practice || {}).length > 0 ||
+      Object.keys(u.status || {}).some(k => u.status[k]) ||
       Object.keys(u.bookmarks || {}).some(k => u.bookmarks[k]) ||
       Object.keys(u.notes || {}).some(k => (u.notes[k] || '').trim()) ||
       Object.keys(u.kpDone || {}).some(k => u.kpDone[k]) ||
@@ -173,6 +176,7 @@
     merged.notes = Object.assign({}, localState.notes || {}, cloudState.notes || {});
     merged.kpDone = Object.assign({}, localState.kpDone || {}, cloudState.kpDone || {});
     merged.roadmap = Object.assign({}, localState.roadmap || {}, cloudState.roadmap || {});
+    merged.practice = localState.practice || {};
     return merged;
   }
 
@@ -312,7 +316,12 @@
 
     const stash = (match) => {
       const idx = mathTokens.length;
-      mathTokens.push(match);
+      // Keep circled equation references legible with KaTeX's bundled fonts.
+      const circled = c => '\\text{\\textcircled{' + (c.codePointAt(0) - 0x245f) + '}}';
+      mathTokens.push(match
+        .replace(/\\tag\{([①-⑦])\}/g, (_, c) => '\\tag*{' + circled(c) + '}')
+        .replace(/\\text\{\(([①-⑦])\)\}/g, (_, c) => circled(c))
+        .replace(/[①-⑦]/g, circled));
       return `@@MATH_TOKEN_${idx}@@`;
     };
 
@@ -329,26 +338,61 @@
     // 3. Basic Markdown formatting
     const lines = s.split('\n');
     const out = [];
-    let inList = false;
+    let listTag = '';
+    let inQuote = false;
+
+    const closeList = () => { if (listTag) { out.push(`</${listTag}>`); listTag = ''; } };
+    const closeQuote = () => { if (inQuote) { out.push('</blockquote>'); inQuote = false; } };
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trimEnd();
-      if (/^#{1,4}\s+/.test(line)) {
-        if (inList) { out.push('</ul>'); inList = false; }
-        const text = line.replace(/^#{1,4}\s+/, '');
+      const trimmed = line.trim();
+      if (/^```\w*$/.test(trimmed)) {
+        closeList(); closeQuote();
+        const code = [];
+        while (++i < lines.length && lines[i].trim() !== '```') code.push(lines[i]);
+        out.push(`<pre class="solution-code"><code>${code.join('\n')}</code></pre>`);
+      } else if (trimmed.startsWith('|') && /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/.test(lines[i + 1])) {
+        closeList(); closeQuote();
+        const row = (line, tag) => '<tr>' + line.trim().slice(1, -1).split('|')
+          .map(cell => `<${tag}>${inlineFmt(cell.trim())}</${tag}>`).join('') + '</tr>';
+        out.push('<div class="table-scroll"><table><thead>', row(trimmed, 'th'), '</thead><tbody>');
+        i++;
+        while (/^\s*\|.*\|\s*$/.test(lines[i + 1])) out.push(row(lines[++i], 'td'));
+        out.push('</tbody></table></div>');
+      } else if (/^#{1,4}\s+/.test(trimmed)) {
+        closeList(); closeQuote();
+        const text = trimmed.replace(/^#{1,4}\s+/, '');
         out.push(`<h4>${inlineFmt(text)}</h4>`);
-      } else if (/^[-*]\s+/.test(line.trim())) {
-        if (!inList) { out.push('<ul>'); inList = true; }
-        const text = line.trim().replace(/^[-*]\s+/, '');
+      } else if (/^&gt;\s?/.test(trimmed)) {
+        closeList();
+        if (!inQuote) { out.push('<blockquote class="editorial-note">'); inQuote = true; }
+        const text = trimmed.replace(/^&gt;\s?/, '');
+        if (text) out.push(`<p>${inlineFmt(text)}</p>`);
+      } else if (/^[-*]\s+/.test(trimmed)) {
+        closeQuote();
+        if (listTag !== 'ul') { closeList(); out.push('<ul>'); listTag = 'ul'; }
+        const text = trimmed.replace(/^[-*]\s+/, '');
         out.push(`<li>${inlineFmt(text)}</li>`);
-      } else if (line.trim() === '') {
-        if (inList) { out.push('</ul>'); inList = false; }
+      } else if (/^\d+\.\s+/.test(trimmed)) {
+        closeQuote();
+        if (listTag !== 'ol') { closeList(); out.push('<ol>'); listTag = 'ol'; }
+        const text = trimmed.replace(/^\d+\.\s+/, '');
+        out.push(`<li value="${parseInt(trimmed, 10)}">${inlineFmt(text)}</li>`);
+      } else if (trimmed === '') {
+        closeList(); closeQuote();
       } else {
-        if (inList) { out.push('</ul>'); inList = false; }
-        out.push(`<p>${inlineFmt(line)}</p>`);
+        if (inQuote && !/^&gt;/.test(trimmed)) closeQuote();
+        if (listTag && /^@@MATH_TOKEN_\d+@@$/.test(trimmed)) {
+          out[out.length - 1] = out[out.length - 1].replace(/<\/li>$/, `<div class="math-list-block">${trimmed}</div></li>`);
+        } else {
+          closeList();
+          out.push(`<p>${inlineFmt(trimmed)}</p>`);
+        }
       }
     }
-    if (inList) out.push('</ul>');
+    closeList();
+    closeQuote();
 
     let html = out.join('\n');
     // 4. Restore stashed math (HTML-escape < and > inside math so browser doesn't eat tags like a<b)
@@ -438,7 +482,7 @@
       b.classList.toggle('active', b.dataset.view === view);
     });
     const titles = {
-      dashboard: ['考纲总览与路线图', '东京大学（精密工学）× 东北大学（ロボティクス）全考点对齐'],
+      dashboard: ['学习首页', '今日练习 · 真题考点分布 · 备考路线'],
       problems: ['考点题库 · 5 级难度刷题', '完整整合 my_study_bank 真题与《数学 I・II》例題/問題研究'],
       knowledge: ['数学 I & II 全知识点与公式学习', '逐章完整列出教材 §1–§N 全部条目与公式（标明必考/省略）+ 基础/标准/进阶精讲与小例题'],
       formulas: ['公式大全 & 掌握度检测小练习', '覆盖《数学 I & II》全部 649 条编号公式 + 94 条核心定义，支持遮罩默写与四选一测验'],
@@ -649,6 +693,7 @@
     `;
 
     // Bind Dashboard actions
+    practice.overview(body);
     body.querySelectorAll('[data-jump-diff]').forEach(el => {
       el.addEventListener('click', () => {
         state.filter.module = 'ALL';
@@ -904,6 +949,7 @@
           <span class="badge badge-source">${escapeHtml(p.sourceLabel)}</span>
           <span class="badge badge-core">${escapeHtml(st ? `${st.id} ${st.name.replace(/（.*?）/g,'')}` : p.subtopic)}</span>
           <span class="problem-id">${escapeHtml(p.id)}</span>
+          ${practice.badge(p)}
           ${p.pdfPage ? `<span class="badge badge-skip">PDF P.${p.pdfPage}</span>` : ''}
           <span style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;">
             ${userSt==='done' ? `<span style="color:var(--green-ink);font-weight:600;">${ico('check','ico-sm')} 已掌握</span>` : ''}
@@ -1934,16 +1980,19 @@
   // ---------------- View 4: Review & Bookmarks ----------------
   function renderReviewView() {
     const body = document.getElementById('pageBody');
-    const reviewList = state.allProblems.filter(p => state.user.status[p.id] === 'review');
+    const reviewList = state.allProblems.filter(p => state.user.status[p.id] === 'review')
+      .sort((a,b)=>(state.user.practice[a.id]?.due||'').localeCompare(state.user.practice[b.id]?.due||''));
     const bmList = state.allProblems.filter(p => !!state.user.bookmarks[p.id]);
     const doneList = state.allProblems.filter(p => state.user.status[p.id] === 'done');
 
-    const activeList = state.reviewTab === 'review' ? reviewList
+    const dueList = practice.due();
+    const activeList = state.reviewTab === 'due' ? dueList : state.reviewTab === 'review' ? reviewList
       : (state.reviewTab === 'bookmarked' ? bmList : doneList);
 
     body.innerHTML = `
       <div class="tier-tabs" style="margin-top:0;">
-        <button class="tier-tab ${state.reviewTab==='review'?'active-all':''}" data-rtab="review">${ico('repeat','ico-sm')} 错题待复习 (${reviewList.length})</button>
+        <button class="tier-tab ${state.reviewTab==='due'?'active-all':''}" data-rtab="due">今日到期 (${dueList.length})</button>
+        <button class="tier-tab ${state.reviewTab==='review'?'active-all':''}" data-rtab="review">${ico('repeat','ico-sm')} 全部错题 (${reviewList.length})</button>
         <button class="tier-tab ${state.reviewTab==='bookmarked'?'active-standard':''}" data-rtab="bookmarked">${ico('bookmark','ico-sm')} 我的收藏 (${bmList.length})</button>
         <button class="tier-tab ${state.reviewTab==='done'?'active-basic':''}" data-rtab="done">${ico('check','ico-sm')} 已掌握题目 (${doneList.length})</button>
       </div>
@@ -1953,6 +2002,8 @@
       </div>
     `;
 
+    state.reviewQueue = activeList;
+    practice.overview(body,true);
     body.querySelectorAll('[data-rtab]').forEach(b => {
       b.addEventListener('click', () => { state.reviewTab = b.dataset.rtab; renderReviewView(); });
     });
@@ -1960,9 +2011,12 @@
   }
 
   // ---------------- Problem Modal Reader ----------------
-  function openProblemModal(probId) {
+  function openProblemModal(probId, list, immersive=false) {
     const p = state.problemMap[probId];
     if (!p) return;
+    const fromView = state.view === 'review' ? state.reviewQueue : state.view === 'problems' ? state.filteredProblems : state.allProblems;
+    practice.begin(p,list || fromView,immersive);
+    document.getElementById('modalBody').scrollTop=0;
     state.currentProblemId = probId;
     state.modalShowAns = false;
     renderModalContent();
@@ -1970,6 +2024,7 @@
   }
 
   function closeProblemModal() {
+    practice.close();
     document.getElementById('problemModal').classList.remove('open');
     state.currentProblemId = null;
   }
@@ -1992,11 +2047,20 @@
     document.getElementById('modalTitle').textContent = p.title;
 
     const isTextbook = p.source === 'math1' || p.source === 'math2';
+    const hasZh = !!(p.qZh && p.qZh.trim());
+    const isFormattedTextbook = isTextbook && hasZh;
+    const edition = isFormattedTextbook && window.textbookEdition(p,renderRichMarkdown,escapeHtml);
+    const renderQuestion = edition ? edition.question : renderRichMarkdown;
+    if (edition) {
+      const checked = window.TEXTBOOK_REVIEW[p.id].check;
+      document.getElementById('modalBadges').insertAdjacentHTML('beforeend',
+        '<span class="badge badge-source">'+(checked?'已复核结论':'待独立验算')+'</span>');
+    }
     const pdfHrefQ = p.pdf ? `../${encodeURIComponent(p.pdf)}#page=${p.pdfPage}` : '';
     const pdfHrefA = p.pdf && p.ansPdfPage ? `../${encodeURIComponent(p.pdf)}#page=${p.ansPdfPage}` : '';
 
     let qHtml = '';
-    if (isTextbook) {
+    if (isTextbook && !isFormattedTextbook) {
       qHtml = `
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
           <strong style="font-size:14px;">教材原题（PDF 第 ${p.pdfPage} 页）</strong>
@@ -2006,38 +2070,43 @@
           </div>
         </div>
         <div class="math-box"><div class="textbook-pre">${escapeHtml(p.qJp)}</div></div>
-        <div style="font-size:12px;color:var(--text-soft);margin:-8px 0 14px;">注：教材 PDF 含复杂二维矩阵与分式排版，如文本提取出现换行错位，建议点击上方按钮直接打开原版 PDF 对应页对照阅读。</div>
+        <div style="font-size:12px;color:var(--text-soft);margin:-8px 0 14px;">注：本节教材题目正在进行出版级 LaTeX 精校重构，暂保留原文提取与原版 PDF 对应页链接。</div>
       `;
     } else {
-      const hasZh = !!(p.qZh && p.qZh.trim());
       qHtml = `
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-          <strong style="font-size:14px;">题目描述</strong>
-          ${hasZh ? `
-            <div style="display:flex;gap:4px;">
-              <button class="chip ${state.modalLang==='both'?'active':''}" data-mlang="both">中日双语</button>
-              <button class="chip ${state.modalLang==='zh'?'active':''}" data-mlang="zh">仅中文梗概</button>
-              <button class="chip ${state.modalLang==='jp'?'active':''}" data-mlang="jp">仅日文原题</button>
-            </div>
-          ` : ''}
+          <strong style="font-size:14px;">${isFormattedTextbook ? `教材整理版（PDF 第 ${p.pdfPage} 页）` : '题目描述'}</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            ${isFormattedTextbook ? `
+              <a class="btn btn-sm" href="${pdfHrefQ}" target="_blank" rel="noopener">${ico('external','ico-sm')} 原版 PDF 题目页 (P.${p.pdfPage})</a>
+              ${p.ansPdfPage ? `<a class="btn btn-sm" href="${pdfHrefA}" target="_blank" rel="noopener">${ico('external','ico-sm')} 原版 PDF 解答页 (P.${p.ansPdfPage})</a>` : ''}
+            ` : ''}
+            ${hasZh ? `
+              <div style="display:flex;gap:4px;">
+                <button class="chip ${state.modalLang==='both'?'active':''}" data-mlang="both">中日双语</button>
+                <button class="chip ${state.modalLang==='zh'?'active':''}" data-mlang="zh">${isFormattedTextbook ? '仅中文译文' : '仅中文梗概'}</button>
+                <button class="chip ${state.modalLang==='jp'?'active':''}" data-mlang="jp">仅日文原题</button>
+              </div>
+            ` : ''}
+          </div>
         </div>
         ${(state.modalLang === 'both' || state.modalLang === 'zh') && hasZh ? `
           <div class="math-box">
-            <div style="font-size:11.5px;font-weight:700;color:var(--primary);margin-bottom:6px;">中文题目概要</div>
-            ${renderRichMarkdown(p.qZh)}
+            <div style="font-size:11.5px;font-weight:700;color:var(--primary);margin-bottom:6px;">${isFormattedTextbook ? '中文译文' : '中文题目概要'}</div>
+            ${renderQuestion(p.qZh)}
           </div>
         ` : ''}
         ${(state.modalLang === 'both' || state.modalLang === 'jp' || !hasZh) ? `
           <div class="math-box">
             <div style="font-size:11.5px;font-weight:700;color:var(--text-soft);margin-bottom:6px;">日文原题</div>
-            ${renderRichMarkdown(p.qJp)}
+            ${renderQuestion(p.qJp)}
           </div>
         ` : ''}
       `;
     }
 
-    const ansHtml = p.ans
-      ? (isTextbook
+    const ansHtml = edition ? edition.solution() : p.ans
+      ? ((isTextbook && !isFormattedTextbook)
           ? `<div class="math-box"><div class="textbook-pre">${escapeHtml(p.ans)}</div></div>`
           : `<div class="math-box">${renderRichMarkdown(p.ans)}</div>`)
       : `<div class="math-box" style="color:var(--text-soft);">本题解答请点击上方按钮查看原版 PDF 解答页。</div>`;
@@ -2045,6 +2114,7 @@
     const modalBody = document.getElementById('modalBody');
     modalBody.innerHTML = `
       ${qHtml}
+      ${edition ? edition.extra : ''}
       <div style="margin:14px 0;">
         <button class="btn ${state.modalShowAns ? '' : 'btn-primary'}" id="btnToggleAns" style="width:100%;">
           ${state.modalShowAns ? `${ico('eyeOff','ico-sm')} 隐藏详细解答` : `${ico('eye','ico-sm')} 展开详细解答（建议先独立思考动笔）`}
@@ -2067,7 +2137,7 @@
     `;
 
     // Footer navigation & status actions
-    const curList = state.view === 'problems' ? state.filteredProblems : state.allProblems;
+    const curList = practice.queue;
     const idxInList = curList.findIndex(x => x.id === p.id);
 
     document.getElementById('modalFooter').innerHTML = `
@@ -2103,6 +2173,7 @@
     });
 
     document.getElementById('btnMarkDone').addEventListener('click', () => {
+      practice.cancelSchedule(p);
       state.user.status[p.id] = state.user.status[p.id] === 'done' ? '' : 'done';
       saveUserData();
       syncProblemToCloud(p.id, 0);
@@ -2110,6 +2181,7 @@
       refreshActiveViewQuiet();
     });
     document.getElementById('btnMarkReview').addEventListener('click', () => {
+      practice.cancelSchedule(p);
       state.user.status[p.id] = state.user.status[p.id] === 'review' ? '' : 'review';
       saveUserData();
       syncProblemToCloud(p.id, 0);
@@ -2126,9 +2198,10 @@
 
     const prevP = document.getElementById('btnPrevProb');
     const nextP = document.getElementById('btnNextProb');
-    if (prevP && idxInList > 0) prevP.addEventListener('click', () => openProblemModal(curList[idxInList - 1].id));
-    if (nextP && idxInList >= 0 && idxInList < curList.length - 1) nextP.addEventListener('click', () => openProblemModal(curList[idxInList + 1].id));
+    if (prevP && idxInList > 0) prevP.addEventListener('click', () => openProblemModal(curList[idxInList - 1].id,curList,practice.focus));
+    if (nextP && idxInList >= 0 && idxInList < curList.length - 1) nextP.addEventListener('click', () => openProblemModal(curList[idxInList + 1].id,curList,practice.focus));
 
+    practice.reader(p,modalBody);
     triggerKatex(modalBody);
   }
 
@@ -2483,6 +2556,14 @@
       if (e.target.id === 'authModal') closeAuthModal();
     });
     document.addEventListener('keydown', (e) => {
+      if (practice.focus && !e.altKey && !e.ctrlKey && !e.metaKey &&
+          !e.target.closest('input, textarea, select, [contenteditable]')) {
+        const action = {ArrowLeft:'btnPrevProb', ArrowRight:'btnNextProb'}[e.key];
+        if (action) {
+          e.preventDefault();
+          document.getElementById(action).click();
+        }
+      }
       if (e.key === 'Escape') {
         if (state.currentProblemId) closeProblemModal();
         if (document.getElementById('authModal').classList.contains('open')) closeAuthModal();
@@ -2498,7 +2579,7 @@
         : state.allProblems.filter(p => ['M1', 'M2', 'M3', 'M4', 'M5'].includes(p.module));
       if (!pool.length) return;
       const pick = pool[Math.floor(Math.random() * pool.length)];
-      openProblemModal(pick.id);
+      openProblemModal(pick.id,pool);
     });
 
     document.getElementById('btnToggleTheme').addEventListener('click', toggleTheme);

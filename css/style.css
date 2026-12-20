@@ -1066,6 +1066,20 @@ code {
   margin: 12px 0 6px;
 }
 .math-box p { margin-bottom: 8px; }
+.math-box ul, .math-box ol { margin: 6px 0 10px 20px; padding: 0; }
+.math-box li { margin-bottom: 6px; }
+.math-box .math-list-block { margin: 6px 0 10px; }
+.math-box blockquote.editorial-note {
+  margin: 10px 0 12px;
+  padding: 9px 13px;
+  border-left: 2.5px solid var(--primary);
+  background: var(--primary-soft);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--text);
+}
+.math-box blockquote.editorial-note p:last-child { margin-bottom: 0; }
 .katex-display {
   max-width: 100%;
   overflow-x: auto;
@@ -1609,3 +1623,84 @@ code {
   .math-box { padding: 12px 13px; font-size: 14px; }
   .diff-bar-row { font-size: 12px; gap: 6px; }
 }
+.math-box .table-scroll, .math-box .solution-code {
+  overflow-x: auto;
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.math-box .solution-code { padding: 12px; line-height: 1.55; white-space: pre; }
+.math-box table { border-collapse: collapse; min-width: 100%; text-align: center; }
+.math-box th, .math-box td { padding: 6px 12px; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.math-box th { background: var(--surface); }
+.math-box tbody tr:last-child td { border-bottom: 0; }
+.math-box .katex-display > .katex { width: max-content; min-width: 100%; }
+.math-box :is(p, li, h4, strong, .math-list-block) > span > .katex { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; padding-block: 0.15em; }
+.math-box .katex-display > .katex:has(.tag) { padding-inline: 3.5em; }
+.math-box :is(p, li, h4) { overflow-wrap: anywhere; }
+
+/* Daily practice and past-paper explorer */
+.study-panel {display:grid;grid-template-columns:1.4fr 1fr;margin-bottom:20px;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg-card)}
+.study-main,.study-side {padding:24px;min-width:0}
+.study-main {background:#163655;color:#fcfbf8}
+.study-main .btn {background:#254766;color:#fff;border-color:#668096}
+.study-main .btn-primary {background:#faf5e8;color:#163655}
+.study-main button:hover:not(:disabled) {background:#c7deec;color:#142c47}
+.study-kicker {font:600 12px monospace;letter-spacing:.09em;color:#bfd6e5}
+.study-panel h2 {font:600 clamp(22px,2.4vw,32px)/1.45 Georgia,serif;margin:12px 0}
+.study-panel p,.trends p,.grade-box p {margin:8px 0;font-size:14px}
+.study-panel progress {appearance:none;height:5px;width:100%;accent-color:#efcd93;border:none}
+.study-panel progress::-webkit-progress-bar {background:#43617c}
+.study-panel progress::-webkit-progress-value {background:#efcd93}
+.study-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.study-side h3 {font-size:16px;margin-bottom:10px}
+.study-side button {display:block;width:100%;text-align:left;white-space:normal;margin-bottom:6px}
+.study-panel small,.trends small,.grade-box small {display:block;line-height:1.65;color:var(--text-muted);font-size:12px}
+.study-main small {color:#d0e0ef}
+.study-actions button:disabled {opacity:.45;cursor:default}
+.trends {margin-bottom:22px;min-width:0}
+.trends h2 {font-size:19px;margin-right:auto}
+.study-actions select {border:1px solid var(--border-strong);background:var(--bg-card);color:var(--text);padding:7px 10px;border-radius:5px;max-width:100%}
+.heat {overflow:auto;max-height:315px;margin:16px 0;border:1px solid var(--border)}
+.heat table {width:100%;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
+.heat th,.heat td {background:var(--bg-card);text-align:center;min-width:50px;padding:2px;border-bottom:1px solid var(--border)}
+.heat th {position:sticky;left:0;z-index:1;text-align:left}
+.heat thead th {background:var(--bg-subtle);top:0;left:auto;text-align:center;padding:9px 5px;z-index:2}
+.heat thead th:first-child {left:0;z-index:3}
+.heat button {display:block;border:0;background:none;color:var(--text);width:100%;padding:8px;font:inherit;cursor:pointer}
+.heat th button {width:clamp(124px,20vw,280px);text-align:left}
+.heat .chosen th,.heat th:hover {background:var(--bg-subtle);box-shadow:inset 3px 0 var(--primary)}
+.heat td button {background:color-mix(in srgb,var(--primary) var(--intensity),var(--bg-card));color:var(--text);border-radius:3px}
+.heat td button:hover {background:var(--primary);color:var(--primary-fg)}
+.grade-box {padding:12px 16px;margin:12px 0;background:var(--bg-subtle);border-radius:6px}
+.grade-box summary {cursor:pointer;font-weight:600}
+.reader-tools {position:sticky;top:-20px;background:var(--bg-card);z-index:5;margin:0 0 12px;padding:8px 0;border-bottom:1px solid var(--border)}
+.reader-tools time {margin-left:auto;font-variant-numeric:tabular-nums}
+#problemModal.immersive {padding:0}
+#problemModal.immersive .modal-dialog {max-width:none;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+#problemModal.immersive :is(.modal-header,.modal-body,.modal-footer) {padding-inline:max(20px,calc((100vw - 1030px)/2))}
+#problemModal.immersive .math-box {font-size:17px;line-height:2}
+body:has(#problemModal.open) {overflow:hidden}
+@media(max-width:720px){
+ .study-panel {grid-template-columns:1fr}
+ .study-main,.study-side {padding:16px}
+ .reader-tools {top:-14px}
+ #problemModal.immersive :is(.modal-header,.modal-body,.modal-footer) {padding-inline:12px}
+ #problemModal.immersive .math-box {font-size:15px}
+ #problemModal .modal-header {max-height:22dvh;overflow:auto}
+ #problemModal .modal-footer {padding-block:7px;gap:6px}
+ #problemModal .modal-footer .btn {font-size:12px;padding:6px}
+}
+
+/* Textbook figures and editorial annotations */
+.book-figures {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px;margin:18px 0}
+.book-figures figure {max-width:100%;margin:0;text-align:center}
+.book-figures img {max-width:min(100%,480px);max-height:290px;width:auto;height:auto;background:white;padding:8px;border:1px solid var(--border);border-radius:5px;cursor:zoom-in}
+.book-figures figcaption,.proof-log {color:var(--text-muted);font-size:13px;line-height:1.7}
+.proof-log {background:var(--bg-subtle);padding:10px 14px;border-radius:6px;margin:12px 0}
+.proof-log summary {cursor:pointer;color:var(--primary);font-weight:600}
+.proof-log p {margin:8px 0}
+.edited-solution h4:not(:first-child),.edited-solution .subpart:not(:first-child) {border-top:1px solid var(--border);padding-top:14px;margin-top:20px}
+.edited-solution .equation-line {margin:12px 0;line-height:1.55}
+.edited-solution .key-result {background:var(--primary-soft);border-left:3px solid var(--primary);padding:6px 12px;color:var(--primary);border-radius:3px}
+.edited-solution .key-result .katex-display {margin:5px 0}
